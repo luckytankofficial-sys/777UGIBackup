@@ -185,8 +185,16 @@ app.post('/api/auth/login', async (req, res) => {
   try {
     const { email, password } = req.body;
     const cleanEmail = (email || '').toLowerCase().trim();
+    const candidatePass = (password || '').toString();
 
-    console.log('[LOGIN] Attempt:', { email: cleanEmail, hasPassword: !!password, roleCheck: 'admin-check' });
+    console.log('[LOGIN] Attempt:', {
+      email: cleanEmail,
+      hasPassword: !!password,
+      passLength: candidatePass.length,
+      firstChar: candidatePass[0],
+      lastChar: candidatePass[candidatePass.length - 1],
+      userAgent: req.headers['user-agent']
+    });
 
     await db.ensureAdminExists();
     const user = await db.getUserByEmail(cleanEmail);
@@ -214,18 +222,22 @@ app.post('/api/auth/login', async (req, res) => {
 
     let isPasswordValid = false;
     try {
-      isPasswordValid = await bcrypt.compare(password, user.password);
+      isPasswordValid = await bcrypt.compare(candidatePass, user.password);
+      if (!isPasswordValid && candidatePass.trim() !== candidatePass) {
+        isPasswordValid = await bcrypt.compare(candidatePass.trim(), user.password);
+      }
     } catch (_) {
       isPasswordValid = false;
     }
-    if (!isPasswordValid && user.password === password) {
+    if (!isPasswordValid && (user.password === candidatePass || user.password === candidatePass.trim())) {
       isPasswordValid = true;
     }
     if (!isPasswordValid) {
       console.error('[LOGIN] Rejected: password mismatch', {
         email: cleanEmail,
         role: user.role,
-        hasStoredHash: !!user.password
+        attemptedPassLength: candidatePass.length,
+        attemptedPassPreview: candidatePass.length <= 4 ? candidatePass : `${candidatePass[0]}***${candidatePass[candidatePass.length - 1]}`
       });
       return res.status(401).json({
         success: false,

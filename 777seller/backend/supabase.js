@@ -1037,7 +1037,8 @@ async function purgeAllTestData() {
 // 14. Admin Agent Operations
 async function createAgent({ name, phone, email, password, commissionPercent = 0.5, bankDetails = {} }) {
   const cleanEmail = (email || '').toLowerCase().trim();
-  const hashedPassword = await bcrypt.hash(password || '123456', 10);
+  const cleanPass = (password || '123456').toString().trim();
+  const hashedPassword = await bcrypt.hash(cleanPass, 10);
   const referralCode = 'AGENT' + Math.floor(1000 + Math.random() * 9000);
   const comm = parseFloat(commissionPercent) || 0.5;
 
