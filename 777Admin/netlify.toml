@@ -1,0 +1,9 @@
+[build]
+  command = "npm install && npm run build"
+  publish = "dist"
+
+# Single-Page App (SPA) redirect rule for React/Vite
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

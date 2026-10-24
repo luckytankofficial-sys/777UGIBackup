@@ -1,0 +1,11 @@
+{
+  "name": "777-seller",
+  "version": "1.0.0",
+  "description": "777 Seller Gateway & App",
+  "scripts": {
+    "dev": "node server.cjs",
+    "dev:flutter": "/Users/skullgod/development/flutter/bin/flutter run -d chrome --web-port=5176",
+    "build": "/Users/skullgod/development/flutter/bin/flutter build web --no-tree-shake-icons",
+    "start": "node server.cjs"
+  }
+}

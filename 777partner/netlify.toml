@@ -1,0 +1,11 @@
+[build]
+  command = "flutter pub get && flutter build web --dart-define=API_BASE_URL=$API_BASE_URL --dart-define=APP_ENV=$APP_ENV"
+  publish = "build/web"
+
+[build.environment]
+  APP_ENV = "production"
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

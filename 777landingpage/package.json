@@ -1,0 +1,9 @@
+{
+  "name": "777-landingpage",
+  "version": "1.0.0",
+  "description": "777 Landing Page & Seller Onboarding",
+  "scripts": {
+    "dev": "node server.cjs",
+    "start": "node server.cjs"
+  }
+}

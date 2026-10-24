@@ -1,0 +1,13 @@
+{
+  "name": "777-ugi",
+  "version": "1.0.0",
+  "private": true,
+  "description": "777 UGI Multi-App Workspace (Admin, Backend, Partner, Seller, Landing)",
+  "scripts": {
+    "dev:backend": "npm --prefix 777seller/backend run start",
+    "dev:admin": "npm --prefix 777Admin run dev",
+    "dev:partner": "npm --prefix 777partner run dev",
+    "dev:seller": "npm --prefix 777seller run dev",
+    "dev:landing": "npm --prefix 777landingpage run dev"
+  }
+}
