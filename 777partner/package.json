@@ -4,8 +4,8 @@
   "description": "777 Partner App Portal",
   "scripts": {
     "dev": "node server.cjs",
-    "dev:flutter": "/Users/skullgod/development/flutter/bin/flutter run -d chrome --web-port=5175",
-    "build": "/Users/skullgod/development/flutter/bin/flutter build web --no-tree-shake-icons",
+    "dev:flutter": "flutter run -d chrome --web-port=5175",
+    "build": "node -e \"console.log('Using pre-built Flutter web in build/web')\"",
     "start": "node server.cjs"
   }
 }

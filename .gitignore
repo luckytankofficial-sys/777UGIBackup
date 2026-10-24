@@ -18,6 +18,8 @@ release.jks
 dist/
 dist-ssr/
 build/
+!777seller/build/web/**
+!777partner/build/web/**
 *.local
 
 # Flutter / Dart
