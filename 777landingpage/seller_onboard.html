@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>777 USDT Gateway | Create Account</title>
+  <title>777 USDT Gateway | Seller Portal</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
@@ -31,15 +31,14 @@
 
     html, body {
       width: 100%;
-      height: 100%;
-      height: 100dvh;
-      overflow: hidden; /* STRICTLY NO SCROLL */
-      /* Exact Seller App Indian Tricolor Gradient (Saffron, White, Green) */
+      min-height: 100%;
+      min-height: 100dvh;
       background: linear-gradient(135deg, rgba(255, 153, 51, 0.85) 0%, rgba(255, 255, 255, 0.8) 50%, rgba(19, 136, 8, 0.85) 100%);
       color: var(--text);
       display: flex;
       align-items: center;
       justify-content: center;
+      padding: 16px 0;
     }
 
     .main-card {
@@ -57,7 +56,7 @@
       flex-direction: column;
       align-items: center;
       text-align: center;
-      margin-bottom: 16px;
+      margin-bottom: 14px;
     }
 
     .seller-logo {
@@ -83,6 +82,50 @@
       color: var(--text-muted);
       margin-top: 2px;
       font-weight: 500;
+    }
+
+    /* Auth Mode Tabs */
+    .tab-box {
+      display: flex;
+      background: var(--input-bg);
+      border-radius: 10px;
+      padding: 3px;
+      margin-bottom: 14px;
+      border: 1px solid var(--border);
+    }
+
+    .tab-btn {
+      flex: 1;
+      padding: 8px 0;
+      background: transparent;
+      border: none;
+      color: var(--text-muted);
+      font-size: 12px;
+      font-weight: 700;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .tab-btn.active {
+      background: var(--primary);
+      color: #ffffff;
+      box-shadow: 0 2px 8px rgba(16, 185, 129, 0.35);
+    }
+
+    .partner-ref-badge {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      color: #34d399;
+      background: rgba(16, 185, 129, 0.12);
+      border: 1px solid rgba(16, 185, 129, 0.25);
+      padding: 4px 10px;
+      border-radius: 20px;
+      margin-bottom: 12px;
     }
 
     .form-row {
@@ -148,20 +191,9 @@
       color: var(--danger);
       font-size: 11px;
       font-weight: 600;
-      margin-top: 2px;
+      display: none;
       padding-left: 2px;
-      display: none;
-    }
-
-    .err-banner {
-      background: rgba(239, 68, 68, 0.15);
-      border: 1px solid rgba(239, 68, 68, 0.3);
-      color: #fca5a5;
-      padding: 8px 12px;
-      border-radius: 8px;
-      font-size: 12px;
-      margin-bottom: 12px;
-      display: none;
+      margin-top: 2px;
     }
 
     .reg-btn {
@@ -171,15 +203,15 @@
       color: #ffffff;
       border: none;
       border-radius: 10px;
-      font-size: 15px;
+      font-size: 14px;
       font-weight: 700;
       cursor: pointer;
-      margin-top: 6px;
+      margin-top: 10px;
       display: flex;
       align-items: center;
       justify-content: center;
       gap: 8px;
-      box-shadow: 0 4px 14px rgba(16, 185, 129, 0.35);
+      box-shadow: 0 4px 14px rgba(16, 185, 129, 0.3);
       transition: background 0.2s, transform 0.1s;
     }
 
@@ -188,12 +220,25 @@
     }
 
     .reg-btn:active {
-      transform: scale(0.99);
+      transform: scale(0.985);
     }
 
     .reg-btn:disabled {
       opacity: 0.6;
       cursor: not-allowed;
+    }
+
+    .err-banner {
+      background: rgba(239, 68, 68, 0.15);
+      border: 1px solid rgba(239, 68, 68, 0.3);
+      color: #fca5a5;
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      margin-bottom: 12px;
+      display: none;
+      text-align: center;
     }
 
     .loader {
@@ -268,6 +313,15 @@
     .dl-btn:hover {
       background: var(--primary-hover);
     }
+
+    .direct-dl-link {
+      color: var(--text-muted);
+      font-size: 11px;
+      text-decoration: underline;
+      display: block;
+      margin-top: 14px;
+      text-align: center;
+    }
   </style>
 </head>
 <body>
@@ -279,41 +333,53 @@
       <div class="header-area">
         <img src="assets/777logo.png?v=2" alt="777 Logo" class="seller-logo" onerror="this.src='assets/usdt_logo.png'">
         <h1 class="app-name">777 USDT Gateway</h1>
-        <p class="app-sub">Create your seller account</p>
+        <p class="app-sub" id="headerSub">Customer & Seller Portal</p>
+      </div>
+
+      <!-- Sign Up / Log In Mode Switcher -->
+      <div class="tab-box">
+        <button type="button" id="tabSignup" class="tab-btn active" onclick="switchMode('signup')">Sign Up</button>
+        <button type="button" id="tabLogin" class="tab-btn" onclick="switchMode('login')">Log In</button>
+      </div>
+
+      <!-- Partner Referral Badge -->
+      <div class="partner-ref-badge" id="partnerBadge">
+        <span>🤝 Invited by Partner:</span>
+        <span id="partnerRefCode"></span>
       </div>
 
       <div class="err-banner" id="errBanner"></div>
 
-      <form id="signupForm" onsubmit="onFormSubmit(event)">
+      <form id="authForm" onsubmit="onFormSubmit(event)">
 
-        <!-- Name -->
-        <div class="form-row">
-          <label class="form-lbl" for="uName">Name</label>
+        <!-- Name (Sign Up only) -->
+        <div class="form-row" id="rowName">
+          <label class="form-lbl" for="uName">Full Name</label>
           <div class="input-box">
-            <input type="text" id="uName" class="input-ctrl" placeholder="Enter your full name" required>
+            <input type="text" id="uName" class="input-ctrl" placeholder="Enter your full name" required autocomplete="name">
           </div>
           <div class="err-hint" id="nameHint">Please enter your name</div>
         </div>
 
-        <!-- Phone Number -->
-        <div class="form-row">
+        <!-- Phone Number (Sign Up only) -->
+        <div class="form-row" id="rowPhone">
           <label class="form-lbl" for="uPhone">Phone Number</label>
           <div class="input-box">
-            <input type="tel" id="uPhone" class="input-ctrl" placeholder="10-digit mobile number" maxlength="10" required>
+            <input type="tel" id="uPhone" class="input-ctrl" placeholder="10-digit mobile number" maxlength="15" required autocomplete="tel">
           </div>
           <div class="err-hint" id="phoneHint">Please enter a valid 10-digit number</div>
         </div>
 
-        <!-- Email -->
+        <!-- Email (Both) -->
         <div class="form-row">
-          <label class="form-lbl" for="uEmail">Email</label>
+          <label class="form-lbl" for="uEmail">Email Address</label>
           <div class="input-box">
-            <input type="email" id="uEmail" class="input-ctrl" placeholder="Enter your email address" required>
+            <input type="email" id="uEmail" class="input-ctrl" placeholder="Enter your email" required autocomplete="email">
           </div>
           <div class="err-hint" id="emailHint">Please enter a valid email</div>
         </div>
 
-        <!-- Password -->
+        <!-- Password (Both) -->
         <div class="form-row">
           <label class="form-lbl" for="uPass">Password</label>
           <div class="input-box">
@@ -322,8 +388,8 @@
           </div>
         </div>
 
-        <!-- Confirm Password -->
-        <div class="form-row">
+        <!-- Confirm Password (Sign Up only) -->
+        <div class="form-row" id="rowConfPass">
           <label class="form-lbl" for="uConfPass">Confirm Password</label>
           <div class="input-box">
             <input type="password" id="uConfPass" class="input-ctrl" placeholder="Re-enter password" minlength="6" required>
@@ -334,36 +400,69 @@
 
         <!-- Submit Button -->
         <button type="submit" class="reg-btn" id="regBtn">
-          <span id="btnTxt">Register</span>
+          <span id="btnTxt">Create Account</span>
           <div class="loader" id="btnLoader"></div>
         </button>
 
       </form>
+
+      <!-- Direct APK Download Link -->
+      <a href="/download/seller-app.apk" class="direct-dl-link">Already registered? Download Seller APK directly</a>
     </div>
 
     <!-- Success Panel -->
     <div class="success-panel" id="successPanel">
       <div class="check-icon">✓</div>
-      <h2 class="done-title">Account Created!</h2>
-      <p class="done-sub">Your seller account has been registered successfully. Download the app to login.</p>
-      <a id="apkDlBtn" href="/download/seller-app.apk" class="dl-btn">Download Seller App (APK)</a>
+      <h2 class="done-title" id="doneTitle">Account Ready!</h2>
+      <p class="done-sub" id="doneSub">Your seller account is verified. Download the Android application below to start selling USDT.</p>
+      <a id="apkDlBtn" href="/download/seller-app.apk" class="dl-btn">📲 Download Seller App (APK)</a>
     </div>
 
   </div>
 
   <script>
-    // In-App Browser Auto-Redirect (Telegram / Instagram / FB to Native Phone Browser)
-    (function checkInAppBrowser() {
-      const ua = navigator.userAgent || navigator.vendor || window.opera;
-      const isInApp = (ua.indexOf("Telegram") > -1) || (ua.indexOf("Instagram") > -1) || (ua.indexOf("FBAN") > -1) || (ua.indexOf("FBAV") > -1);
-      if (isInApp && /Android/i.test(ua)) {
-        const targetUrl = window.location.href.replace(/^https?:\/\//, '');
-        window.location.href = "intent://" + targetUrl + "#Intent;scheme=https;package=com.android.chrome;end;";
+    let currentMode = 'signup';
+    let partnerRef = '';
+
+    // Switch between Sign Up and Log In
+    function switchMode(mode) {
+      currentMode = mode;
+      const tabSignup = document.getElementById('tabSignup');
+      const tabLogin = document.getElementById('tabLogin');
+      const rowName = document.getElementById('rowName');
+      const rowPhone = document.getElementById('rowPhone');
+      const rowConfPass = document.getElementById('rowConfPass');
+      const uName = document.getElementById('uName');
+      const uPhone = document.getElementById('uPhone');
+      const uConfPass = document.getElementById('uConfPass');
+      const btnTxt = document.getElementById('btnTxt');
+      const banner = document.getElementById('errBanner');
+      banner.style.display = 'none';
+
+      if (mode === 'signup') {
+        tabSignup.classList.add('active');
+        tabLogin.classList.remove('active');
+        rowName.style.display = 'flex';
+        rowPhone.style.display = 'flex';
+        rowConfPass.style.display = 'flex';
+        uName.required = true;
+        uPhone.required = true;
+        uConfPass.required = true;
+        btnTxt.textContent = 'Create Account';
+      } else {
+        tabLogin.classList.add('active');
+        tabSignup.classList.remove('active');
+        rowName.style.display = 'none';
+        rowPhone.style.display = 'none';
+        rowConfPass.style.display = 'none';
+        uName.required = false;
+        uPhone.required = false;
+        uConfPass.required = false;
+        btnTxt.textContent = 'Log In & Download App';
       }
-    })();
+    }
 
     // Silent Referral Tracking (URL query or hash param)
-    let partnerRef = '';
     function initReferral() {
       const q = new URLSearchParams(window.location.search);
       let r = q.get('ref');
@@ -379,6 +478,15 @@
         localStorage.setItem('777_partner_ref', partnerRef);
       } else {
         partnerRef = localStorage.getItem('777_partner_ref') || '';
+      }
+
+      if (partnerRef) {
+        const badge = document.getElementById('partnerBadge');
+        const codeSpan = document.getElementById('partnerRefCode');
+        if (badge && codeSpan) {
+          codeSpan.textContent = partnerRef;
+          badge.style.display = 'flex';
+        }
       }
     }
     initReferral();
@@ -400,81 +508,127 @@
       if (window.location.port === '5001') return '';
       const stored = localStorage.getItem('apiHost');
       if (stored && !stored.includes('onrender.com')) return stored.replace(/\/+$/, '');
-      return 'http://127.0.0.1:5001';
+      return '';
     }
 
     async function onFormSubmit(ev) {
       ev.preventDefault();
 
-      const name = document.getElementById('uName').value.trim();
-      const phone = document.getElementById('uPhone').value.trim();
       const email = document.getElementById('uEmail').value.trim();
       const pass = document.getElementById('uPass').value;
-      const conf = document.getElementById('uConfPass').value;
 
       const banner = document.getElementById('errBanner');
       banner.style.display = 'none';
-
-      if (pass !== conf) {
-        document.getElementById('passHint').style.display = 'block';
-        return;
-      } else {
-        document.getElementById('passHint').style.display = 'none';
-      }
-
-      if (phone.length < 10) {
-        document.getElementById('phoneHint').style.display = 'block';
-        return;
-      } else {
-        document.getElementById('phoneHint').style.display = 'none';
-      }
 
       const btn = document.getElementById('regBtn');
       const txt = document.getElementById('btnTxt');
       const loader = document.getElementById('btnLoader');
 
-      btn.disabled = true;
-      txt.style.display = 'none';
-      loader.style.display = 'block';
-
       const apiBase = getApiBaseUrl();
 
-      try {
-        const res = await fetch(`${apiBase}/api/auth/register`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            name: name,
-            phone: phone,
-            email: email,
-            password: pass,
-            role: 'seller',
-            referralCode: partnerRef
-          })
-        });
+      if (currentMode === 'signup') {
+        const name = document.getElementById('uName').value.trim();
+        const phone = document.getElementById('uPhone').value.trim();
+        const conf = document.getElementById('uConfPass').value;
 
-        const data = await res.json();
-
-        if (res.ok && data.success) {
-          const apkLink = document.getElementById('apkDlBtn');
-          if (apkLink) {
-            apkLink.href = `${apiBase}/download/seller-app.apk`;
-          }
-          document.getElementById('formSection').style.display = 'none';
-          document.getElementById('successPanel').style.display = 'block';
+        if (pass !== conf) {
+          document.getElementById('passHint').style.display = 'block';
+          return;
         } else {
-          banner.textContent = data.error || 'Registration failed. Please try again.';
+          document.getElementById('passHint').style.display = 'none';
+        }
+
+        if (phone.length < 10) {
+          document.getElementById('phoneHint').style.display = 'block';
+          return;
+        } else {
+          document.getElementById('phoneHint').style.display = 'none';
+        }
+
+        btn.disabled = true;
+        txt.style.display = 'none';
+        loader.style.display = 'block';
+
+        try {
+          const res = await fetch(`${apiBase}/api/auth/register`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              name: name,
+              phone: phone,
+              email: email,
+              password: pass,
+              role: 'seller',
+              referralCode: partnerRef
+            })
+          });
+
+          const data = await res.json();
+
+          if (res.ok && data.success) {
+            const apkLink = document.getElementById('apkDlBtn');
+            if (apkLink) {
+              apkLink.href = `${apiBase}/download/seller-app.apk`;
+            }
+            document.getElementById('doneTitle').textContent = 'Account Created!';
+            document.getElementById('doneSub').textContent = 'Your seller account has been registered successfully. Download the app to login.';
+            document.getElementById('formSection').style.display = 'none';
+            document.getElementById('successPanel').style.display = 'block';
+          } else {
+            banner.textContent = data.error || 'Registration failed. Please try again.';
+            banner.style.display = 'block';
+            btn.disabled = false;
+            txt.style.display = 'block';
+            loader.style.display = 'none';
+          }
+        } catch (e) {
+          banner.textContent = 'Connection error. Please try again.';
           banner.style.display = 'block';
           btn.disabled = false;
           txt.style.display = 'block';
           loader.style.display = 'none';
         }
-      } catch (e) {
-        banner.textContent = 'Connection error. Please try again.';
-        banner.style.display = 'block';
-        btn.disabled = false;
-        txt.style.display = 'block';
-        loader.style.display = 'none';
+      } else {
+        // Log In mode
+        btn.disabled = true;
+        txt.style.display = 'none';
+        loader.style.display = 'block';
+
+        try {
+          const res = await fetch(`${apiBase}/api/auth/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              email: email,
+              password: pass
+            })
+          });
+
+          const data = await res.json();
+
+          if (res.ok && data.success) {
+            const apkLink = document.getElementById('apkDlBtn');
+            if (apkLink) {
+              apkLink.href = `${apiBase}/download/seller-app.apk`;
+            }
+            document.getElementById('doneTitle').textContent = `Welcome Back, ${data.user.name || 'Seller'}!`;
+            document.getElementById('doneSub').textContent = 'Login successful. Click below to download or open the Seller application.';
+            document.getElementById('formSection').style.display = 'none';
+            document.getElementById('successPanel').style.display = 'block';
+          } else {
+            banner.textContent = data.error || 'Login failed. Please check your email and password.';
+            banner.style.display = 'block';
+            btn.disabled = false;
+            txt.style.display = 'block';
+            loader.style.display = 'none';
+          }
+        } catch (e) {
+          banner.textContent = 'Connection error. Please try again.';
+          banner.style.display = 'block';
+          btn.disabled = false;
+          txt.style.display = 'block';
+          loader.style.display = 'none';
+        }
       }
     }
   </script>

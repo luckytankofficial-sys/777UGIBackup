@@ -42,10 +42,34 @@ app.get(['/signup', '/onboard', '/register', '/seller-onboard'], (req, res) => {
   res.sendFile(path.join(landingDir, 'index.html'));
 });
 
-// Direct APK Download Endpoint
+// Direct Seller APK Download Endpoint
 app.get(['/download/seller-app.apk', '/download/seller-app', '/download/app'], (req, res) => {
-  const primaryApk = path.join(__dirname, 'public', '777_Seller_App.apk');
-  res.download(primaryApk, '777_Seller_Gateway.apk');
+  const candidatePaths = [
+    path.join(__dirname, 'public', '777_Seller_App.apk'),
+    path.join(__dirname, '..', 'build', 'app', 'outputs', 'flutter-apk', 'app-release.apk'),
+    path.join(__dirname, '..', 'build', 'app', 'outputs', 'apk', 'release', 'app-release.apk')
+  ];
+  for (const p of candidatePaths) {
+    if (fs.existsSync(p)) {
+      return res.download(p, '777_Seller_App.apk');
+    }
+  }
+  res.status(404).json({ error: 'Seller APK is currently being generated. Please retry in a few moments.' });
+});
+
+// Direct Partner APK Download Endpoint
+app.get(['/download/partner-app.apk', '/download/partner-app'], (req, res) => {
+  const candidatePaths = [
+    path.join(__dirname, 'public', '777_Partner_App.apk'),
+    path.join(__dirname, '..', '..', '777partner', 'build', 'app', 'outputs', 'flutter-apk', 'app-release.apk'),
+    path.join(__dirname, '..', '..', '777partner', 'build', 'app', 'outputs', 'apk', 'release', 'app-release.apk')
+  ];
+  for (const p of candidatePaths) {
+    if (fs.existsSync(p)) {
+      return res.download(p, '777_Partner_App.apk');
+    }
+  }
+  res.status(404).json({ error: 'Partner APK is currently being generated. Please retry in a few moments.' });
 });
 
 // Root & Health Check Endpoints
@@ -91,8 +115,8 @@ app.use((req, res, next) => {
 
 // --- Auth Endpoints ---
 
-// 1. User / Seller Registration (Called by Landing Page & Mobile Apps)
-app.post(['/api/auth/signup', '/api/auth/register'], async (req, res) => {
+// 1. User / Partner / Seller Registration (Called by Landing Page & Mobile Apps)
+app.post(['/api/auth/signup', '/api/auth/register', '/api/auth/register-partner'], async (req, res) => {
   try {
     const { name, email, phone, password, role = 'seller', referralCode, bankDetails } = req.body;
     const cleanEmail = (email || '').toLowerCase().trim();
@@ -106,22 +130,31 @@ app.post(['/api/auth/signup', '/api/auth/register'], async (req, res) => {
       return res.status(400).json({ success: false, error: 'An account with this email already exists' });
     }
 
+    const actualRole = (role === 'partner' || req.path.includes('partner')) ? 'partner' : 'seller';
+
+    let assignedRefCode = null;
     let referredByAgentId = null;
-    if (referralCode) {
-      const partner = await db.getPartnerByReferralCode(referralCode);
-      if (partner) {
-        referredByAgentId = partner.id;
-        console.log(`[Referral Linked] New seller ${name} linked to Partner ${partner.name} (${referralCode})`);
+
+    if (actualRole === 'partner') {
+      assignedRefCode = referralCode || ('AGENT' + Math.floor(1000 + Math.random() * 9000));
+    } else {
+      assignedRefCode = referralCode || null;
+      if (referralCode) {
+        const partner = await db.getPartnerByReferralCode(referralCode);
+        if (partner) {
+          referredByAgentId = partner.id;
+          console.log(`[Referral Linked] New seller ${name} linked to Partner ${partner.name} (${referralCode})`);
+        }
       }
     }
 
     const createdUser = await db.createUser({
-      name: name || 'Merchant User',
+      name: name || (actualRole === 'partner' ? 'Partner Agent' : 'Merchant User'),
       email: cleanEmail,
       phone,
       password,
-      role: 'seller',
-      referralCode,
+      role: actualRole,
+      referralCode: assignedRefCode,
       referredByAgentId,
       bankDetails
     });
@@ -304,12 +337,101 @@ app.get('/api/admin/users', async (req, res) => {
   }
 });
 
+const multer = require('multer');
+const upload = multer({ storage: multer.memoryStorage() });
+
 app.get('/api/admin/agents', async (req, res) => {
   try {
     const agents = await db.getEnrichedAgents();
     res.json(agents);
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+// Admin Onboard Partner Agent (Admin-Only provisioning)
+app.post('/api/admin/agents', upload.single('photo'), async (req, res) => {
+  try {
+    const { name, phone, email, password, commissionPercent, bankName, accountHolderName, accountNumber, ifscCode, upiId } = req.body;
+    const cleanEmail = (email || '').toLowerCase().trim();
+    if (!cleanEmail) {
+      return res.status(400).json({ success: false, error: 'Email is required' });
+    }
+    if (!password) {
+      return res.status(400).json({ success: false, error: 'Password is required' });
+    }
+
+    const existing = await db.getUserByEmail(cleanEmail);
+    if (existing) {
+      return res.status(400).json({ success: false, error: 'An account with this email already exists' });
+    }
+
+    const bankDetails = {
+      bankName: bankName || '',
+      accountHolderName: accountHolderName || name || '',
+      accountNumber: accountNumber || '',
+      ifscCode: ifscCode || '',
+      upiId: upiId || ''
+    };
+
+    const newAgent = await db.createAgent({
+      name: name || 'Partner Agent',
+      phone: phone || '',
+      email: cleanEmail,
+      password,
+      commissionPercent: parseFloat(commissionPercent) || 0.5,
+      bankDetails
+    });
+
+    const formatted = db.formatUser(newAgent);
+    console.log(`[Admin Onboard] Partner created: ${formatted.name} (${formatted.email}), Code: ${formatted.referralCode}`);
+
+    res.json({
+      success: true,
+      agent: formatted,
+      message: `Partner agent ${formatted.name} successfully onboarded.`
+    });
+  } catch (err) {
+    console.error('[Admin Onboard Error]:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Admin Update Agent Commission Rate
+app.put('/api/admin/agents/:id/commission', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { commissionPercent } = req.body;
+    await db.updateAgentCommission(id, commissionPercent);
+    res.json({ success: true, commissionPercent });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Admin Update Agent Password
+app.put('/api/admin/agents/:id/password', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { newPassword } = req.body;
+    if (!newPassword || newPassword.trim().length < 6) {
+      return res.status(400).json({ success: false, error: 'Password must be at least 6 characters' });
+    }
+    await db.updateAgentPassword(id, newPassword.trim());
+    res.json({ success: true, password: newPassword.trim() });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Admin Deboard Agent
+app.delete('/api/admin/agents/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const result = await db.deboardAgent(id);
+    res.json({ success: true, reallocatedCount: result.reallocatedCount });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
   }
 });
 

@@ -26,16 +26,30 @@ android {
 
     signingConfigs {
         create("release") {
-            storeFile = file("/Users/skullgod/777ugi/release.jks")
-            storePassword = "777ugiSecurePass123"
-            keyAlias = "777key"
-            keyPassword = "777ugiSecurePass123"
+            val rootJks = file("${project.rootDir}/../../release.jks")
+            val altJks = file("/Users/skullgod/777ugi/release.jks")
+            if (rootJks.exists()) {
+                storeFile = rootJks
+                storePassword = "777ugiSecurePass123"
+                keyAlias = "777key"
+                keyPassword = "777ugiSecurePass123"
+            } else if (altJks.exists()) {
+                storeFile = altJks
+                storePassword = "777ugiSecurePass123"
+                keyAlias = "777key"
+                keyPassword = "777ugiSecurePass123"
+            }
         }
     }
 
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("release")
+            val releaseSign = signingConfigs.findByName("release")
+            if (releaseSign?.storeFile != null && releaseSign.storeFile!!.exists()) {
+                signingConfig = releaseSign
+            } else {
+                signingConfig = signingConfigs.getByName("debug")
+            }
             isMinifyEnabled = false
             isShrinkResources = false
         }

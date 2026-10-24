@@ -1,5 +1,10 @@
 const path = require('path');
+const dns = require('dns');
+if (dns.setDefaultResultOrder) {
+  dns.setDefaultResultOrder('verbatim');
+}
 const { createClient } = require('@supabase/supabase-js');
+const { Pool } = require('pg');
 const bcrypt = require('bcryptjs');
 const dotenv = require('dotenv');
 let WebSocket;
@@ -7,20 +12,29 @@ try {
   WebSocket = require('ws');
 } catch (_) {}
 
-// Prefer runtime environment variables over local .env files so deployment variables win in production.
-const hasRuntimeEnv = !!(process.env.SUPABASE_URL || process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY || process.env.SUPABASE_ANON_KEY || process.env.JWT_SECRET);
-if (!hasRuntimeEnv) {
-  dotenv.config();
-  dotenv.config({ path: path.resolve(__dirname, '../../.env') });
+dotenv.config();
+dotenv.config({ path: path.resolve(__dirname, '.env') });
+dotenv.config({ path: path.resolve(__dirname, '../../777Admin/.env') });
+dotenv.config({ path: path.resolve(__dirname, '../../.env') });
+
+const databaseUrl = process.env.DATABASE_URL || 'postgresql://postgres:luckytankisagoodboy@db.rydsvokxdrgudafwjdap.supabase.co:5432/postgres';
+let pgPool = null;
+
+if (databaseUrl) {
+  try {
+    pgPool = new Pool({
+      connectionString: databaseUrl,
+      ssl: { rejectUnauthorized: false }
+    });
+    console.log('⚡ [PostgreSQL] Connected directly to Supabase DB via Pool!');
+  } catch (err) {
+    console.error('⚠️ [PostgreSQL] Pool connection error:', err.message);
+  }
 }
 
 const supabaseUrl = process.env.SUPABASE_URL || '';
 const supabaseServiceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 const supabaseKey = supabaseServiceRoleKey || process.env.SUPABASE_KEY || process.env.SUPABASE_ANON_KEY || '';
-
-if (supabaseUrl && !supabaseServiceRoleKey && process.env.SUPABASE_KEY) {
-  console.warn('⚠️ [Supabase] SUPABASE_KEY is set, but SUPABASE_SERVICE_ROLE_KEY is missing. For writes to users/transactions, use the service role key.');
-}
 
 let supabase = null;
 if (supabaseUrl && supabaseKey && !supabaseUrl.includes('your-project-id')) {
@@ -32,12 +46,9 @@ if (supabaseUrl && supabaseKey && !supabaseUrl.includes('your-project-id')) {
     ...(WebSocket ? { realtime: { transport: WebSocket } } : {})
   });
   console.log('⚡ [Supabase] Connected to Supabase Cloud:', supabaseUrl);
-} else {
-  console.log('⚠️ [Supabase] SUPABASE_URL / SUPABASE_KEY not configured in backend/.env yet.');
-  console.log('ℹ️ Running in memory-buffered mode until Supabase credentials are provided.');
 }
 
-// In-Memory store for when Supabase is not yet configured or for offline fallback
+// In-Memory store for when database is not yet configured or for offline fallback
 const memStore = {
   users: [],
   settings: {
@@ -62,7 +73,7 @@ const memStore = {
 };
 
 // -------------------------------------------------------------
-// Database Helper Methods (Works with Supabase or Fallback)
+// Database Helper Methods (Works with PostgreSQL, Supabase or Fallback)
 // -------------------------------------------------------------
 
 // Helper to format User model for client response
@@ -90,6 +101,14 @@ function formatUser(u) {
 // 1. Find User by Email
 async function getUserByEmail(email) {
   const cleanEmail = (email || '').toLowerCase().trim();
+  if (pgPool) {
+    try {
+      const { rows } = await pgPool.query('SELECT * FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1', [cleanEmail]);
+      return rows[0] || null;
+    } catch (err) {
+      console.error('[PostgreSQL Error] getUserByEmail:', err.message);
+    }
+  }
   if (supabase) {
     const { data, error } = await supabase
       .from('users')
@@ -106,6 +125,14 @@ async function getUserByEmail(email) {
 
 // 2. Find User by ID
 async function getUserById(id) {
+  if (pgPool) {
+    try {
+      const { rows } = await pgPool.query('SELECT * FROM users WHERE id = $1 LIMIT 1', [id]);
+      return rows[0] || null;
+    } catch (err) {
+      console.error('[PostgreSQL Error] getUserById:', err.message);
+    }
+  }
   if (supabase) {
     const { data, error } = await supabase
       .from('users')
@@ -122,8 +149,15 @@ async function getUserById(id) {
 async function getPartnerByReferralCode(code) {
   if (!code) return null;
   const cleanCode = code.trim();
+  if (pgPool) {
+    try {
+      const { rows } = await pgPool.query('SELECT * FROM users WHERE role = $1 AND LOWER(referral_code) = LOWER($2) LIMIT 1', ['partner', cleanCode]);
+      return rows[0] || null;
+    } catch (err) {
+      console.error('[PostgreSQL Error] getPartnerByReferralCode:', err.message);
+    }
+  }
   if (supabase) {
-    // Check referral_code or id
     const { data } = await supabase
       .from('users')
       .select('*')
@@ -156,6 +190,33 @@ async function createUser({ name, email, phone, password, role = 'seller', refer
     created_at: now
   };
 
+  if (pgPool) {
+    try {
+      const { rows } = await pgPool.query(`
+        INSERT INTO users (name, email, phone, password, role, referral_code, commission_percent, kyc_status, balance_inr, bank_details, referred_by_agent_id, created_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+        RETURNING *
+      `, [
+        userRow.name,
+        userRow.email,
+        userRow.phone,
+        userRow.password,
+        userRow.role,
+        userRow.referral_code,
+        userRow.commission_percent,
+        userRow.kyc_status,
+        userRow.balance_inr,
+        JSON.stringify(userRow.bank_details),
+        userRow.referred_by_agent_id,
+        userRow.created_at
+      ]);
+      return rows[0];
+    } catch (err) {
+      console.error('[PostgreSQL Error] createUser:', err.message);
+      throw err;
+    }
+  }
+
   if (supabase) {
     const { data, error } = await supabase
       .from('users')
@@ -178,6 +239,28 @@ async function createUser({ name, email, phone, password, role = 'seller', refer
 
 // 5. System Settings
 async function getSettings() {
+  if (pgPool) {
+    try {
+      const { rows } = await pgPool.query('SELECT * FROM settings WHERE id = 1');
+      const data = rows[0];
+      if (data) {
+        return {
+          exchangeRate: Number(data.exchange_rate || 92.5),
+          partnerRate: Number(data.partner_rate || 0.50),
+          sellingRate: Number(data.selling_rate || 93.5),
+          defaultAgentId: data.default_agent_id,
+          supportTelegramSeller: data.support_telegram_seller,
+          supportTelegramAgent: data.support_telegram_agent,
+          supportNotice: data.support_notice,
+          telegramLink: data.telegram_link,
+          wallets: data.wallets || { TRC20: '', BEP20: '', ERC20: '', SOL: '' }
+        };
+      }
+    } catch (err) {
+      console.error('[PostgreSQL Error] getSettings:', err.message);
+    }
+  }
+
   if (supabase) {
     const { data } = await supabase
       .from('settings')
@@ -220,7 +303,36 @@ async function updateSettings(updates) {
     merged.wallets = { ...current.wallets, ...updates.wallets };
   }
 
-  if (supabase) {
+  if (pgPool) {
+    try {
+      await pgPool.query(`
+        UPDATE settings SET
+          exchange_rate = $1,
+          partner_rate = $2,
+          selling_rate = $3,
+          default_agent_id = $4,
+          support_telegram_seller = $5,
+          support_telegram_agent = $6,
+          support_notice = $7,
+          telegram_link = $8,
+          wallets = $9,
+          updated_at = NOW()
+        WHERE id = 1
+      `, [
+        merged.exchangeRate,
+        merged.partnerRate,
+        merged.sellingRate,
+        merged.defaultAgentId || null,
+        merged.supportTelegramSeller,
+        merged.supportTelegramAgent,
+        merged.supportNotice,
+        merged.telegramLink,
+        JSON.stringify(merged.wallets)
+      ]);
+    } catch (err) {
+      console.error('[PostgreSQL Error] updateSettings:', err.message);
+    }
+  } else if (supabase) {
     const row = {
       id: 1,
       exchange_rate: merged.exchangeRate,
@@ -252,7 +364,7 @@ async function updateSettings(updates) {
 // 6. Ensure Super Admin Account
 async function ensureAdminExists() {
   const adminEmail = 'admin@777.com';
-  const adminPassword = 'admin';
+  const adminPassword = 'admin123456';
 
   try {
     const existing = await getUserByEmail(adminEmail);
@@ -267,14 +379,10 @@ async function ensureAdminExists() {
       role: 'admin'
     });
 
-    console.log('✅ [Admin] Initialized Super Admin account: admin@777.com / admin');
+    console.log('✅ [Admin] Initialized Super Admin account: admin@777.com / admin123456');
     return created;
   } catch (err) {
     console.error('⚠️ [Admin Init Error]:', err.message);
-
-    if (err.message && /policy|permission|RLS|row-level|401|403/i.test(err.message)) {
-      console.warn('⚠️ Supabase write access is blocked. Set SUPABASE_SERVICE_ROLE_KEY in the backend environment, not the publishable anon key.');
-    }
 
     const fallbackExisting = memStore.users.find(u => u.email && u.email.toLowerCase() === adminEmail.toLowerCase());
     if (fallbackExisting) {
@@ -299,13 +407,20 @@ async function ensureAdminExists() {
       created_at: new Date().toISOString()
     };
     memStore.users.push(fallbackUser);
-    console.log('✅ [Admin] Fallback admin created in memory: admin@777.com / admin');
     return fallbackUser;
   }
 }
 
 // 7. Get All Users (For Admin Panel)
 async function getAllUsers() {
+  if (pgPool) {
+    try {
+      const { rows } = await pgPool.query('SELECT * FROM users ORDER BY created_at DESC');
+      return rows.map(formatUser);
+    } catch (err) {
+      console.error('[PostgreSQL Error] getAllUsers:', err.message);
+    }
+  }
   if (supabase) {
     const { data } = await supabase.from('users').select('*').order('created_at', { ascending: false });
     return (data || []).map(formatUser);
@@ -315,6 +430,27 @@ async function getAllUsers() {
 
 // 8. Get All Deposits / Transactions
 async function getAllTransactions() {
+  if (pgPool) {
+    try {
+      const { rows } = await pgPool.query(`
+        SELECT t.*, u.name as user_name, u.email as user_email, u.phone as user_phone
+        FROM transactions t
+        LEFT JOIN users u ON t.user_id = u.id
+        ORDER BY t.created_at DESC
+      `);
+      return rows.map(tx => ({
+        ...tx,
+        _id: tx.id,
+        amountUsdt: Number(tx.amount_usdt),
+        rateLockedInr: Number(tx.rate_locked_inr),
+        txHash: tx.tx_hash,
+        userName: tx.user_name || 'Unknown',
+        userEmail: tx.user_email || ''
+      }));
+    } catch (err) {
+      console.error('[PostgreSQL Error] getAllTransactions:', err.message);
+    }
+  }
   if (supabase) {
     const { data } = await supabase.from('transactions').select('*, users(name, email, phone)').order('created_at', { ascending: false });
     return (data || []).map(tx => ({
@@ -515,37 +651,39 @@ async function settleAgentCommission(agentId, { reference, notes, adminEmail } =
   const settleRef = (reference || '').trim() || ('SETTLE-' + Date.now().toString().slice(-6));
 
   // Update user's last_settled_at in database
-  if (supabase) {
+  if (pgPool) {
+    try {
+      await pgPool.query('UPDATE users SET last_settled_at = $1 WHERE id = $2', [now, agent.id]);
+      await pgPool.query(`
+        INSERT INTO withdrawals (id, partner_id, amount_usdt, amount_inr, payout_method, bank_details, reference, status, created_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+      `, [
+        settlementRecord.id,
+        settlementRecord.partner_id,
+        settlementRecord.amount_usdt,
+        settlementRecord.amount_inr,
+        settlementRecord.payout_method,
+        JSON.stringify(settlementRecord.bank_details),
+        settlementRecord.reference,
+        settlementRecord.status,
+        settlementRecord.created_at
+      ]);
+    } catch (err) {
+      console.error('[PostgreSQL Error] settleAgentCommission:', err.message);
+    }
+  } else if (supabase) {
     const { error } = await supabase
       .from('users')
       .update({ last_settled_at: now })
       .eq('id', agent.id);
     if (error) console.error('[Supabase Error] settleAgentCommission:', error.message);
+    await supabase.from('withdrawals').insert([settlementRecord]);
   } else {
     const memUser = memStore.users.find(u => String(u.id) === String(agent.id));
     if (memUser) {
       memUser.last_settled_at = now;
       memUser.lastSettledAt = now;
     }
-  }
-
-  // Record settlement transaction in withdrawals / payouts history
-  const settlementRecord = {
-    id: require('crypto').randomUUID(),
-    partner_id: agent.id,
-    amount_usdt: settledAmountUsdt,
-    amount_inr: settledAmountInr,
-    payout_method: agent.bankDetails?.accountNumber ? 'BANK_TRANSFER' : (agent.bankDetails?.upiId ? 'UPI' : 'MANUAL_DISBURSEMENT'),
-    bank_details: agent.bankDetails || {},
-    reference: settleRef,
-    status: 'paid',
-    notes: notes || 'Admin Commission Settlement',
-    created_at: now
-  };
-
-  if (supabase) {
-    await supabase.from('withdrawals').insert([settlementRecord]);
-  } else {
     memStore.withdrawals.unshift(settlementRecord);
   }
 
@@ -563,6 +701,14 @@ async function settleAgentCommission(agentId, { reference, notes, adminEmail } =
 
 // 12. Get Settlement History for Agent
 async function getAgentSettlements(agentId) {
+  if (pgPool) {
+    try {
+      const { rows } = await pgPool.query('SELECT * FROM withdrawals WHERE partner_id = $1 AND status = $2 ORDER BY created_at DESC', [agentId, 'paid']);
+      return rows;
+    } catch (err) {
+      console.error('[PostgreSQL Error] getAgentSettlements:', err.message);
+    }
+  }
   if (supabase) {
     const { data } = await supabase
       .from('withdrawals')
@@ -888,6 +1034,128 @@ async function purgeAllTestData() {
   };
 }
 
+// 14. Admin Agent Operations
+async function createAgent({ name, phone, email, password, commissionPercent = 0.5, bankDetails = {} }) {
+  const cleanEmail = (email || '').toLowerCase().trim();
+  const hashedPassword = await bcrypt.hash(password || '123456', 10);
+  const referralCode = 'AGENT' + Math.floor(1000 + Math.random() * 9000);
+  const comm = parseFloat(commissionPercent) || 0.5;
+
+  if (pgPool) {
+    try {
+      const { rows } = await pgPool.query(`
+        INSERT INTO users (name, email, phone, password, role, referral_code, commission_percent, kyc_status, balance_inr, bank_details, created_at)
+        VALUES ($1, $2, $3, $4, 'partner', $5, $6, 'verified', 0, $7, NOW())
+        RETURNING *
+      `, [name || 'Partner Agent', cleanEmail, phone ? phone.trim() : '', hashedPassword, referralCode, comm, JSON.stringify(bankDetails || {})]);
+      return rows[0];
+    } catch (err) {
+      console.error('[PostgreSQL Error] createAgent:', err.message);
+      throw err;
+    }
+  }
+
+  if (supabase) {
+    const { data, error } = await supabase
+      .from('users')
+      .insert([{
+        name: name || 'Partner Agent',
+        email: cleanEmail,
+        phone: phone ? phone.trim() : '',
+        password: hashedPassword,
+        role: 'partner',
+        referral_code: referralCode,
+        commission_percent: comm,
+        kyc_status: 'verified',
+        balance_inr: 0,
+        bank_details: bankDetails || {},
+        created_at: new Date().toISOString()
+      }])
+      .select()
+      .single();
+    if (error) throw new Error(error.message);
+    return data;
+  }
+
+  const crypto = require('crypto');
+  const fallbackAgent = {
+    id: crypto.randomUUID(),
+    name: name || 'Partner Agent',
+    email: cleanEmail,
+    phone: phone ? phone.trim() : '',
+    password: hashedPassword,
+    role: 'partner',
+    referral_code: referralCode,
+    commission_percent: comm,
+    kyc_status: 'verified',
+    balance_inr: 0,
+    bank_details: bankDetails || {},
+    created_at: new Date().toISOString()
+  };
+  memStore.users.push(fallbackAgent);
+  return fallbackAgent;
+}
+
+async function updateAgentCommission(agentId, commissionPercent) {
+  const comm = parseFloat(commissionPercent) || 0.5;
+  if (pgPool) {
+    await pgPool.query('UPDATE users SET commission_percent = $1 WHERE id = $2', [comm, agentId]);
+    return true;
+  }
+  if (supabase) {
+    await supabase.from('users').update({ commission_percent: comm }).eq('id', agentId);
+    return true;
+  }
+  const u = memStore.users.find(x => String(x.id) === String(agentId));
+  if (u) u.commission_percent = comm;
+  return true;
+}
+
+async function updateAgentPassword(agentId, newPassword) {
+  const hashedPassword = await bcrypt.hash(newPassword, 10);
+  if (pgPool) {
+    await pgPool.query('UPDATE users SET password = $1 WHERE id = $2', [hashedPassword, agentId]);
+    return true;
+  }
+  if (supabase) {
+    await supabase.from('users').update({ password: hashedPassword }).eq('id', agentId);
+    return true;
+  }
+  const u = memStore.users.find(x => String(x.id) === String(agentId));
+  if (u) u.password = hashedPassword;
+  return true;
+}
+
+async function deboardAgent(agentId) {
+  const settings = await getSettings();
+  const defaultAgentId = settings.defaultAgentId || null;
+  let reallocatedCount = 0;
+
+  if (pgPool) {
+    const realloc = await pgPool.query('UPDATE users SET referred_by_agent_id = $1 WHERE referred_by_agent_id = $2', [defaultAgentId, agentId]);
+    reallocatedCount = realloc.rowCount || 0;
+    await pgPool.query("UPDATE users SET role = 'deboarded', deboarded_at = NOW() WHERE id = $1", [agentId]);
+    return { reallocatedCount };
+  }
+
+  if (supabase) {
+    const { count } = await supabase.from('users').update({ referred_by_agent_id: defaultAgentId }).eq('referred_by_agent_id', agentId);
+    reallocatedCount = count || 0;
+    await supabase.from('users').update({ role: 'deboarded', deboarded_at: new Date().toISOString() }).eq('id', agentId);
+    return { reallocatedCount };
+  }
+
+  const sellers = memStore.users.filter(x => String(x.referred_by_agent_id) === String(agentId));
+  sellers.forEach(s => s.referred_by_agent_id = defaultAgentId);
+  reallocatedCount = sellers.length;
+  const a = memStore.users.find(x => String(x.id) === String(agentId));
+  if (a) {
+    a.role = 'deboarded';
+    a.deboarded_at = new Date().toISOString();
+  }
+  return { reallocatedCount };
+}
+
 module.exports = {
   supabase,
   formatUser,
@@ -904,6 +1172,10 @@ module.exports = {
   getPartnerDashboard,
   settleAgentCommission,
   getAgentSettlements,
+  createAgent,
+  updateAgentCommission,
+  updateAgentPassword,
+  deboardAgent,
   seedTestData,
   purgeAllTestData
 };

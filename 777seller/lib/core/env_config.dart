@@ -13,5 +13,8 @@ class EnvConfig {
         defaultValue: 'http://127.0.0.1:5001',
       );
 
-  static String get lanBaseUrl => apiBaseUrl;
+  static String get lanBaseUrl => const String.fromEnvironment(
+        'LAN_BASE_URL',
+        defaultValue: 'http://10.236.5.173:5001',
+      );
 }

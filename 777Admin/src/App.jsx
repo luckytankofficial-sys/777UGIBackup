@@ -235,6 +235,16 @@ export default function App() {
 
   // Onboard Agent States
   const [showOnboardModal, setShowOnboardModal] = useState(false);
+  const [copiedPartnerLink, setCopiedPartnerLink] = useState(false);
+
+  const handleCopyPartnerInviteLink = () => {
+    const link = `${apiHost}/partner-register.html`;
+    navigator.clipboard.writeText(link).then(() => {
+      setCopiedPartnerLink(true);
+      setTimeout(() => setCopiedPartnerLink(false), 3000);
+    });
+  };
+
   const [onboardForm, setOnboardForm] = useState({
     name: '',
     phone: '',
@@ -1349,7 +1359,12 @@ export default function App() {
         },
         body: formData
       });
-      const data = await res.json();
+      let data = {};
+      try {
+        data = await res.json();
+      } catch (jsonErr) {
+        throw new Error(`Server returned status ${res.status}: ${res.statusText}`);
+      }
       if (res.ok && data.success) {
         setOnboardSuccess({
           ...data.agent,
@@ -1371,10 +1386,10 @@ export default function App() {
         setOnboardPhotoFile(null);
         setRefreshTrigger(p => p + 1);
       } else {
-        setOnboardError(data.error || 'Failed to onboard referral agent.');
+        setOnboardError(data.error || data.message || 'Failed to onboard referral agent.');
       }
     } catch (err) {
-      setOnboardError('Connection error. Failed to communicate with backend.');
+      setOnboardError(err.message || 'Connection error. Failed to communicate with backend.');
     } finally {
       setActionLoading(false);
     }
@@ -5137,6 +5152,12 @@ export default function App() {
                       <span style={{ color: 'var(--text-muted)' }}>Commission Rate:</span>
                       <span style={{ fontWeight: 'bold', color: 'var(--color-success)' }}>{onboardSuccess.commissionPercent}%</span>
                     </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.5rem', paddingTop: '0.5rem', borderTop: '1px dashed rgba(255,255,255,0.1)' }}>
+                      <span style={{ color: 'var(--text-muted)' }}>Customer Referral Link:</span>
+                      <span style={{ fontWeight: 'bold', color: 'var(--accent-cyan)', fontSize: '0.8rem', wordBreak: 'break-all' }}>
+                        {`${window.location.origin}/?ref=${onboardSuccess.referralCode}`}
+                      </span>
+                    </div>
                   </div>
 
                   <div style={{ display: 'flex', gap: '0.75rem', marginTop: '1.5rem' }}>
@@ -5144,12 +5165,13 @@ export default function App() {
                       className="btn btn-secondary" 
                       style={{ flex: 1, display: 'inline-flex', alignItems: 'center', gap: '0.4rem', justifyContent: 'center' }}
                       onClick={() => {
-                        const copyText = `777 USDT Gateway India - Partner Onboarding Details\n--------------------------------------------------\nWelcome, ${onboardSuccess.name}! You have been onboarded as an Agent/Partner.\n\nCredentials:\nEmail: ${onboardSuccess.email}\nPassword: ${onboardSuccess.password}\n\nReferral Parameters:\nReferral Code: ${onboardSuccess.referralCode}\nCommission Rate: ${onboardSuccess.commissionPercent}%\n\nYou can now log in to the partner app to track your referred sellers and commission.`;
+                        const refUrl = `${window.location.origin}/?ref=${onboardSuccess.referralCode}`;
+                        const copyText = `777 USDT Gateway India - Partner Credentials & Referral Link\n--------------------------------------------------\nWelcome, ${onboardSuccess.name}!\nYou have been onboarded as an Official Partner.\n\n📱 Log In Credentials:\nEmail: ${onboardSuccess.email}\nPassword: ${onboardSuccess.password}\n\n🎯 Referral Parameters:\nPartner Referral Code: ${onboardSuccess.referralCode}\nCommission Rate: ${onboardSuccess.commissionPercent}%\n\n🔗 Your Customer Referral Link:\n${refUrl}\n\nShare this referral link with your sellers/customers. When they sign up, they will automatically be attributed under your partner account, and you will earn ${onboardSuccess.commissionPercent}% commission on every USDT deposit they complete.`;
                         navigator.clipboard.writeText(copyText);
-                        alert('Onboarding details copied to clipboard!');
+                        alert('Partner credentials and referral link copied to clipboard!');
                       }}
                     >
-                      <Copy size={15} /> Copy Partner Details
+                      <Copy size={15} /> Copy Partner Details & Link
                     </button>
                     <button 
                       className="btn btn-primary" 

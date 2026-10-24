@@ -8,6 +8,9 @@
     "dev:admin": "npm --prefix 777Admin run dev",
     "dev:partner": "npm --prefix 777partner run dev",
     "dev:seller": "npm --prefix 777seller run dev",
-    "dev:landing": "npm --prefix 777landingpage run dev"
+    "dev:landing": "npm --prefix 777landingpage run dev",
+    "build:admin": "npm --prefix 777Admin run build",
+    "build:seller:apk": "cd 777seller && flutter build apk --release && cp build/app/outputs/flutter-apk/app-release.apk backend/public/777_Seller_App.apk",
+    "build:partner:apk": "cd 777partner && flutter build apk --release && cp build/app/outputs/flutter-apk/app-release.apk ../777seller/backend/public/777_Partner_App.apk"
   }
 }
