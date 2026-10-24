@@ -458,6 +458,91 @@ app.get(['/api/agent/dashboard', '/api/partner/dashboard', '/api/partner/dashboa
   }
 });
 
+// Partner Merchants
+app.get(['/api/partner/merchants', '/api/partner/merchants/:partnerId'], async (req, res) => {
+  try {
+    const partnerId = req.params.partnerId || req.userId;
+    const dashboard = await db.getPartnerDashboard(partnerId);
+    res.json({
+      success: true,
+      merchants: dashboard.referredSellers || []
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Partner Transactions
+app.get(['/api/partner/transactions', '/api/partner/transactions/:partnerId'], async (req, res) => {
+  try {
+    const partnerId = req.params.partnerId || req.userId;
+    const allTx = await db.getAllTransactions();
+    const dashboard = await db.getPartnerDashboard(partnerId);
+    const sellerIds = (dashboard.referredSellers || []).map(s => String(s.id || s._id));
+    const partnerTx = allTx.filter(t => sellerIds.includes(String(t.userId || t.user_id)));
+    res.json({
+      success: true,
+      transactions: partnerTx
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Partner Bank Details
+app.get(['/api/partner/bank-details', '/api/partner/bank-details/:partnerId'], async (req, res) => {
+  try {
+    const partnerId = req.params.partnerId || req.userId;
+    const user = await db.getUserById(partnerId);
+    res.json({
+      success: true,
+      bankDetails: user ? (user.bankDetails || {}) : {}
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Partner Save Bank Details
+app.post('/api/partner/bank-details', async (req, res) => {
+  try {
+    const { partnerId, bankName, accountHolderName, accountNumber, ifscCode, upiId } = req.body;
+    const id = partnerId || req.userId;
+    if (!id) return res.status(400).json({ success: false, error: 'Partner ID is required' });
+    await db.updatePartnerBankDetails(id, { bankName, accountHolderName, accountNumber, ifscCode, upiId });
+    res.json({ success: true, message: 'Bank details saved successfully' });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Partner Withdrawals History
+app.get(['/api/partner/withdrawals', '/api/partner/withdrawals/:partnerId'], async (req, res) => {
+  try {
+    const partnerId = req.params.partnerId || req.userId;
+    const withdrawals = await db.getPartnerWithdrawals(partnerId);
+    res.json({
+      success: true,
+      withdrawals
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Partner Request Withdrawal
+app.post('/api/partner/withdraw', async (req, res) => {
+  try {
+    const { partnerId, amountInr, amountUsdt, payoutMethod } = req.body;
+    const id = partnerId || req.userId;
+    if (!id) return res.status(400).json({ success: false, error: 'Partner ID is required' });
+    const withdrawal = await db.createPartnerWithdrawal({ partnerId: id, amountInr, amountUsdt, payoutMethod });
+    res.json({ success: true, withdrawal });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 // Admin Bulk Agent Commission Settlement & Reset Endpoint
 app.post('/api/admin/agents/bulk-settle', async (req, res) => {
   try {

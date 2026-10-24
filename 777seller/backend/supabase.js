@@ -20,16 +20,24 @@ dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 const databaseUrl = process.env.DATABASE_URL || 'postgresql://postgres:luckytankisagoodboy@db.rydsvokxdrgudafwjdap.supabase.co:5432/postgres';
 let pgPool = null;
 
-if (databaseUrl) {
-  try {
-    pgPool = new Pool({
-      connectionString: databaseUrl,
-      ssl: { rejectUnauthorized: false }
-    });
-    console.log('⚡ [PostgreSQL] Connected directly to Supabase DB via Pool!');
-  } catch (err) {
-    console.error('⚠️ [PostgreSQL] Pool connection error:', err.message);
-  }
+try {
+  pgPool = new Pool({
+    host: '2406:da14:1772:ea01:f4f6:982c:5437:1153',
+    port: 5432,
+    database: 'postgres',
+    user: 'postgres',
+    password: 'luckytankisagoodboy',
+    ssl: {
+      rejectUnauthorized: false,
+      servername: 'db.rydsvokxdrgudafwjdap.supabase.co'
+    },
+    max: 20,
+    idleTimeoutMillis: 60000,
+    connectionTimeoutMillis: 30000
+  });
+  console.log('⚡ [PostgreSQL] Connected directly to Supabase DB via Direct IPv6 Pool!');
+} catch (err) {
+  console.error('⚠️ [PostgreSQL] Pool connection error:', err.message);
 }
 
 const supabaseUrl = process.env.SUPABASE_URL || '';
@@ -1157,6 +1165,55 @@ async function deboardAgent(agentId) {
   return { reallocatedCount };
 }
 
+// 15. Partner Self-Service Operations
+async function updatePartnerBankDetails(partnerId, bankDetails) {
+  if (pgPool) {
+    await pgPool.query('UPDATE users SET bank_details = $1 WHERE id = $2', [JSON.stringify(bankDetails || {}), partnerId]);
+    return true;
+  }
+  if (supabase) {
+    await supabase.from('users').update({ bank_details: bankDetails || {} }).eq('id', partnerId);
+    return true;
+  }
+  const u = memStore.users.find(x => String(x.id) === String(partnerId));
+  if (u) u.bank_details = bankDetails || {};
+  return true;
+}
+
+async function getPartnerWithdrawals(partnerId) {
+  if (pgPool) {
+    const { rows } = await pgPool.query('SELECT * FROM withdrawals WHERE partner_id = $1 ORDER BY created_at DESC', [partnerId]);
+    return rows.map(r => ({
+      id: r.id,
+      partnerId: r.partner_id,
+      amountUsdt: parseFloat(r.amount_usdt) || 0,
+      amountInr: parseFloat(r.amount_inr) || 0,
+      payoutMethod: r.payout_method,
+      bankDetails: r.bank_details || {},
+      reference: r.reference,
+      status: r.status,
+      createdAt: r.created_at
+    }));
+  }
+  return [];
+}
+
+async function createPartnerWithdrawal({ partnerId, amountInr, amountUsdt, payoutMethod = 'BANK_TRANSFER' }) {
+  const crypto = require('crypto');
+  const id = crypto.randomUUID();
+  const user = await getUserById(partnerId);
+  const bankDetails = user ? (user.bankDetails || {}) : {};
+  if (pgPool) {
+    const { rows } = await pgPool.query(`
+      INSERT INTO withdrawals (id, partner_id, amount_usdt, amount_inr, payout_method, bank_details, status, created_at)
+      VALUES ($1, $2, $3, $4, $5, $6, 'pending', NOW())
+      RETURNING *
+    `, [id, partnerId, amountUsdt, amountInr, payoutMethod, JSON.stringify(bankDetails)]);
+    return rows[0];
+  }
+  return { id, partnerId, amountUsdt, amountInr, status: 'pending', createdAt: new Date().toISOString() };
+}
+
 module.exports = {
   supabase,
   formatUser,
@@ -1177,6 +1234,9 @@ module.exports = {
   updateAgentCommission,
   updateAgentPassword,
   deboardAgent,
+  updatePartnerBankDetails,
+  getPartnerWithdrawals,
+  createPartnerWithdrawal,
   seedTestData,
   purgeAllTestData
 };
