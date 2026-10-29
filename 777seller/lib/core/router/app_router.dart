@@ -5,6 +5,7 @@ import '../../features/auth/auth_provider.dart';
 import '../../features/auth/login_screen.dart';
 import '../../features/auth/signup_screen.dart';
 import '../../features/auth/splash_screen.dart';
+import '../../features/auth/deboarded_screen.dart';
 import '../../features/home/home_screen.dart';
 import '../../features/bank_details/bank_details_screen.dart';
 import '../../features/deposit/deposit_screen.dart';
@@ -102,12 +103,20 @@ final routerProvider = Provider<GoRouter>((ref) {
           return TrackerScreen(depositId: id);
         },
       ),
+      GoRoute(
+        path: '/deboarded',
+        builder: (context, state) => const DeboardedScreen(),
+      ),
     ],
     redirect: (context, state) {
       final authState = ref.read(authProvider);
       
       debugPrint('GoRouter redirect - matchedLocation: ${state.matchedLocation}, isInitialized: ${authState.isInitialized}, isLoggedIn: ${authState.user != null}');
       
+      if (authState.isDeboarded) {
+        return '/deboarded';
+      }
+
       if (!authState.isInitialized) {
         return '/splash';
       }
@@ -116,6 +125,11 @@ final routerProvider = Provider<GoRouter>((ref) {
       final location = state.matchedLocation;
       final isAuthRoute = location == '/login' || location == '/signup';
       final isSplash = location == '/splash';
+      final isDeboardedRoute = location == '/deboarded';
+
+      if (isDeboardedRoute) {
+        return null;
+      }
 
       if (isSplash) {
         return isLoggedIn ? '/home' : '/login';

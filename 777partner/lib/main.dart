@@ -4,6 +4,7 @@ import "package:go_router/go_router.dart";
 import "core/theme/theme.dart";
 import "features/auth/auth_controller.dart";
 import "features/auth/login_screen.dart";
+import "features/auth/deboarded_screen.dart";
 import "features/home/main_shell_screen.dart";
 
 void main() {
@@ -17,11 +18,18 @@ final routerProvider = Provider<GoRouter>((ref) {
   return GoRouter(
     initialLocation: "/login",
     redirect: (context, state) {
+      // If user account is deboarded/demoted, strictly route to deboarded screen
+      if (authState.isDeboarded) {
+        return "/deboarded";
+      }
+
       final isLoggingIn = state.matchedLocation == "/login";
-      if (!authState.isAuthenticated) {
+      final isDeboardedScreen = state.matchedLocation == "/deboarded";
+
+      if (!authState.isAuthenticated && !isDeboardedScreen) {
         return isLoggingIn ? null : "/login";
       }
-      if (isLoggingIn) {
+      if (isLoggingIn && authState.isAuthenticated) {
         return "/home";
       }
       return null;
@@ -34,6 +42,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: "/home",
         builder: (context, state) => const MainShellScreen(),
+      ),
+      GoRoute(
+        path: "/deboarded",
+        builder: (context, state) => const DeboardedScreen(),
       ),
     ],
   );

@@ -12,11 +12,33 @@ final partnerDashboardProvider = FutureProvider.autoDispose<Map<String, dynamic>
   }
 
   final dio = ref.watch(dioProvider);
-  final response = await dio.get("/partner/dashboard/$partnerId");
-  if (response.data["success"] == true) {
-    return response.data as Map<String, dynamic>;
+  try {
+    final response = await dio.get("/partner/dashboard/$partnerId");
+    final data = response.data;
+    if (data is Map<String, dynamic>) {
+      if (data["isDeboarded"] == true || data["partner"]?["role"] == "deboarded") {
+        await ref.read(authControllerProvider.notifier).triggerDeboarded(
+          message: data["message"]?.toString() ?? "You have been deboarded from the system.",
+        );
+        throw Exception("You have been deboarded from the system.");
+      }
+      if (data["success"] == true) {
+        return data;
+      }
+    }
+    throw Exception(data["error"] ?? "Failed to load dashboard");
+  } on DioException catch (e) {
+    if (e.response?.statusCode == 403 &&
+        (e.response?.data?["isDeboarded"] == true ||
+            e.response?.data?["error"]?.toString().toLowerCase().contains("deboard") == true)) {
+      final msg = e.response?.data?["message"]?.toString() ??
+          e.response?.data?["error"]?.toString() ??
+          "You have been deboarded from the system.";
+      await ref.read(authControllerProvider.notifier).triggerDeboarded(message: msg);
+      throw Exception(msg);
+    }
+    rethrow;
   }
-  throw Exception(response.data["error"] ?? "Failed to load dashboard");
 });
 
 // Merchants Provider

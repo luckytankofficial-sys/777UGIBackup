@@ -5,6 +5,8 @@ import "../../core/network/api_client.dart";
 class AuthState {
   final bool isLoading;
   final bool isAuthenticated;
+  final bool isDeboarded;
+  final String? deboardedMessage;
   final String? partnerId;
   final String? name;
   final String? email;
@@ -14,6 +16,8 @@ class AuthState {
   const AuthState({
     this.isLoading = false,
     this.isAuthenticated = false,
+    this.isDeboarded = false,
+    this.deboardedMessage,
     this.partnerId,
     this.name,
     this.email,
@@ -24,6 +28,8 @@ class AuthState {
   AuthState copyWith({
     bool? isLoading,
     bool? isAuthenticated,
+    bool? isDeboarded,
+    String? deboardedMessage,
     String? partnerId,
     String? name,
     String? email,
@@ -33,6 +39,8 @@ class AuthState {
     return AuthState(
       isLoading: isLoading ?? this.isLoading,
       isAuthenticated: isAuthenticated ?? this.isAuthenticated,
+      isDeboarded: isDeboarded ?? this.isDeboarded,
+      deboardedMessage: deboardedMessage ?? this.deboardedMessage,
       partnerId: partnerId ?? this.partnerId,
       name: name ?? this.name,
       email: email ?? this.email,
@@ -49,26 +57,65 @@ class AuthNotifier extends Notifier<AuthState> {
     return const AuthState();
   }
 
+  Future<void> triggerDeboarded({String? message}) async {
+    final storage = ref.read(secureStorageProvider);
+    await storage.clearSession();
+    state = AuthState(
+      isLoading: false,
+      isAuthenticated: false,
+      isDeboarded: true,
+      deboardedMessage: message ??
+          "You have been deboarded from the system.\nPlease contact customer support for more assistance.",
+    );
+  }
+
   Future<void> checkActiveSession() async {
     final storage = ref.read(secureStorageProvider);
     final hasSession = await storage.hasActiveSession();
-    if (hasSession) {
-      final id = await storage.getPartnerId();
-      final name = await storage.getPartnerName();
-      final email = await storage.getPartnerEmail();
-      final refCode = await storage.getReferralCode();
-      state = state.copyWith(
-        isAuthenticated: true,
-        partnerId: id,
-        name: name,
-        email: email,
-        referralCode: refCode,
-      );
+    if (!hasSession) return;
+
+    final id = await storage.getPartnerId();
+    final name = await storage.getPartnerName();
+    final email = await storage.getPartnerEmail();
+    final refCode = await storage.getReferralCode();
+
+    // Verify session status with backend to immediately catch deboarded accounts
+    if (id != null && id.isNotEmpty) {
+      try {
+        final dio = ref.read(dioProvider);
+        final response = await dio.get("/partner/dashboard/$id");
+        if (response.data["isDeboarded"] == true ||
+            response.data["partner"]?["role"] == "deboarded") {
+          await triggerDeboarded(
+            message: response.data["message"]?.toString() ??
+                "You have been deboarded from the system.\nPlease contact customer support for more assistance.",
+          );
+          return;
+        }
+      } on DioException catch (e) {
+        if (e.response?.statusCode == 403 &&
+            (e.response?.data?["isDeboarded"] == true ||
+                e.response?.data?["error"]?.toString().toLowerCase().contains("deboard") == true)) {
+          final msg = e.response?.data?["message"]?.toString() ??
+              e.response?.data?["error"]?.toString() ??
+              "You have been deboarded from the system.\nPlease contact customer support for more assistance.";
+          await triggerDeboarded(message: msg);
+          return;
+        }
+      } catch (_) {}
     }
+
+    state = state.copyWith(
+      isAuthenticated: true,
+      partnerId: id,
+      name: name,
+      email: email,
+      referralCode: refCode,
+    );
   }
 
   Future<bool> login(String email, String password) async {
-    state = state.copyWith(isLoading: true, errorMessage: null);
+    state = state.copyWith(isLoading: true, errorMessage: null, isDeboarded: false);
     try {
       final dio = ref.read(dioProvider);
       final storage = ref.read(secureStorageProvider);
@@ -82,8 +129,24 @@ class AuthNotifier extends Notifier<AuthState> {
       );
 
       final data = response.data;
+      if (data["isDeboarded"] == true) {
+        await triggerDeboarded(
+          message: data["message"]?.toString() ??
+              data["error"]?.toString() ??
+              "You have been deboarded from the system.\nPlease contact customer support for more assistance.",
+        );
+        return false;
+      }
+
       if (data["success"] == true) {
         final user = data["user"];
+        if (user["role"] == "deboarded") {
+          await triggerDeboarded(
+            message: "You have been deboarded from the system.\nPlease contact customer support for more assistance.",
+          );
+          return false;
+        }
+
         final token = data["token"] ?? "";
         final partnerId = user["_id"]?.toString() ?? user["id"]?.toString() ?? "";
         final name = user["name"]?.toString() ?? "Partner";
@@ -101,6 +164,7 @@ class AuthNotifier extends Notifier<AuthState> {
         state = state.copyWith(
           isLoading: false,
           isAuthenticated: true,
+          isDeboarded: false,
           partnerId: partnerId,
           name: name,
           email: userEmail,
@@ -115,6 +179,16 @@ class AuthNotifier extends Notifier<AuthState> {
         return false;
       }
     } on DioException catch (e) {
+      if (e.response?.statusCode == 403 &&
+          (e.response?.data?["isDeboarded"] == true ||
+              e.response?.data?["error"]?.toString().toLowerCase().contains("deboard") == true)) {
+        final msg = e.response?.data?["message"]?.toString() ??
+            e.response?.data?["error"]?.toString() ??
+            "You have been deboarded from the system.\nPlease contact customer support for more assistance.";
+        await triggerDeboarded(message: msg);
+        return false;
+      }
+
       String msg = "Unable to connect to server.";
       if (e.response?.data != null && e.response?.data["error"] != null) {
         msg = e.response?.data["error"].toString() ?? msg;

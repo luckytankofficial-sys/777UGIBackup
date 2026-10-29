@@ -1294,6 +1294,18 @@ async function getPartnerDashboard(partnerId) {
   if (partnerId) {
     partner = users.find(u => String(u.id || u._id) === String(partnerId));
   }
+  if (partner && (partner.role === 'deboarded' || partner.deboarded_at)) {
+    return {
+      success: false,
+      isDeboarded: true,
+      error: 'You have been deboarded from the system.',
+      message: 'You have been deboarded from the system. Please contact customer support for more assistance.',
+      partner: {
+        ...partner,
+        role: 'deboarded'
+      }
+    };
+  }
   if (!partner) {
     partner = users.find(u => u.role === 'partner');
   }
@@ -1983,6 +1995,24 @@ async function deboardAgent(agentId) {
   return { reallocatedCount };
 }
 
+async function deboardSeller(sellerId) {
+  if (pgPool) {
+    const res = await pgPool.query("UPDATE users SET role = 'deboarded', deboarded_at = NOW() WHERE id = $1 RETURNING *", [sellerId]);
+    return res.rows[0] ? formatUser(res.rows[0]) : null;
+  }
+  if (supabase) {
+    const { data } = await supabase.from('users').update({ role: 'deboarded', deboarded_at: new Date().toISOString() }).eq('id', sellerId).select().single();
+    return data ? formatUser(data) : null;
+  }
+  const s = memStore.users.find(x => String(x.id) === String(sellerId));
+  if (s) {
+    s.role = 'deboarded';
+    s.deboarded_at = new Date().toISOString();
+    return formatUser(s);
+  }
+  return null;
+}
+
 // 15. Partner Self-Service Operations
 async function updatePartnerBankDetails(partnerId, bankDetails) {
   if (pgPool) {
@@ -2072,6 +2102,7 @@ module.exports = {
   updateAgentPassword,
   updateUserProfile,
   deboardAgent,
+  deboardSeller,
   updatePartnerBankDetails,
   getPartnerWithdrawals,
   createPartnerWithdrawal,

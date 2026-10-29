@@ -146,8 +146,8 @@ function generateToken(user) {
   );
 }
 
-// Auth Middleware (Bearer Token Verification)
-app.use((req, res, next) => {
+// Auth Middleware (Bearer Token Verification & Live Deboard Check)
+app.use(async (req, res, next) => {
   const authHeader = req.headers.authorization;
   if (authHeader) {
     const token = authHeader.startsWith('Bearer ') ? authHeader.split(' ')[1] : authHeader;
@@ -157,6 +157,22 @@ app.use((req, res, next) => {
         req.userId = decoded.id;
         req.userRole = decoded.role;
         req.userEmail = decoded.email;
+
+        // Check if user account has been deboarded by administration
+        if (decoded.id) {
+          const liveUser = await db.getUserById(decoded.id);
+          if (liveUser) {
+            req.userRole = liveUser.role;
+            if (liveUser.role === 'deboarded' || liveUser.deboarded_at) {
+              return res.status(403).json({
+                success: false,
+                isDeboarded: true,
+                error: 'You have been deboarded from the system.',
+                message: 'You have been deboarded from the system. Please contact customer support for more assistance.'
+              });
+            }
+          }
+        }
       } catch (err) {
         // Token invalid or expired
       }
@@ -367,6 +383,13 @@ app.get('/api/auth/me', async (req, res) => {
     const user = await db.getUserById(req.userId);
     if (!user) {
       return res.status(404).json({ success: false, error: 'User not found' });
+    }
+    if (user.role === 'deboarded') {
+      return res.status(403).json({
+        success: false,
+        isDeboarded: true,
+        error: 'You have been Deboarded from the system. Please contact Support Desk.'
+      });
     }
     res.json({ success: true, user: db.formatUser(user) });
   } catch (err) {
@@ -606,7 +629,32 @@ app.delete('/api/admin/agents/:id', async (req, res) => {
   }
 });
 
-app.use(['/api/partner', '/api/agent'], (req, res, next) => {
+// Admin Deboard Seller / Merchant
+app.delete(['/api/admin/sellers/:id', '/api/admin/merchants/:id', '/api/admin/users/:id'], async (req, res) => {
+  try {
+    const { id } = req.params;
+    const result = await db.deboardSeller(id);
+    console.log(`[DEBOARD] Deboarded seller ${id}:`, result?.name || id);
+    res.json({ success: true, message: 'Seller deboarded successfully', user: result });
+  } catch (err) {
+    console.error(`[DEBOARD ERROR]`, err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post(['/api/admin/sellers/:id/deboard', '/api/admin/merchants/:id/deboard'], async (req, res) => {
+  try {
+    const { id } = req.params;
+    const result = await db.deboardSeller(id);
+    console.log(`[DEBOARD] Deboarded seller ${id}:`, result?.name || id);
+    res.json({ success: true, message: 'Seller deboarded successfully', user: result });
+  } catch (err) {
+    console.error(`[DEBOARD ERROR]`, err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.use(['/api/partner', '/api/agent', '/partner', '/agent'], async (req, res, next) => {
   if (req.userId) {
     if (!['partner', 'agent', 'admin'].includes(req.userRole)) {
       return res.status(403).json({ success: false, error: 'Insufficient permissions' });
@@ -616,11 +664,20 @@ app.use(['/api/partner', '/api/agent'], (req, res, next) => {
 });
 
 // Partner / Agent Dashboard Endpoints (Provides 100% synchronized commission stats)
-app.get(['/api/agent/dashboard', '/api/partner/dashboard', '/api/partner/dashboard/:partnerId'], async (req, res) => {
+app.get(['/api/agent/dashboard', '/api/partner/dashboard', '/api/partner/dashboard/:partnerId', '/agent/dashboard', '/partner/dashboard', '/partner/dashboard/:partnerId'], async (req, res) => {
   try {
     const partnerId = req.params.partnerId || req.userId || req.query.partnerId;
     if (!partnerId) return res.status(400).json({ success: false, error: 'Partner ID is required' });
     const dashboard = await db.getPartnerDashboard(partnerId);
+    if (dashboard.isDeboarded || dashboard.partner?.role === 'deboarded') {
+      return res.status(403).json({
+        success: false,
+        isDeboarded: true,
+        error: 'You have been deboarded from the system.',
+        message: 'You have been deboarded from the system. Please contact customer support for more assistance.',
+        dashboard
+      });
+    }
     res.json(dashboard);
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -628,11 +685,23 @@ app.get(['/api/agent/dashboard', '/api/partner/dashboard', '/api/partner/dashboa
 });
 
 // Partner Merchants
-app.get(['/api/partner/merchants', '/api/partner/merchants/:partnerId'], async (req, res) => {
+app.get(['/api/partner/merchants', '/api/partner/merchants/:partnerId', '/partner/merchants', '/partner/merchants/:partnerId'], async (req, res) => {
   try {
     const partnerId = req.params.partnerId || req.userId || req.query.partnerId;
     if (!partnerId) return res.status(400).json({ success: false, error: 'Partner ID is required' });
+    const user = await db.getUserById(partnerId);
+    if (user && (user.role === 'deboarded' || user.deboarded_at)) {
+      return res.status(403).json({
+        success: false,
+        isDeboarded: true,
+        error: 'You have been deboarded from the system.',
+        message: 'You have been deboarded from the system. Please contact customer support for more assistance.'
+      });
+    }
     const dashboard = await db.getPartnerDashboard(partnerId);
+    if (dashboard.isDeboarded) {
+      return res.status(403).json(dashboard);
+    }
     res.json({
       success: true,
       merchants: dashboard.referredSellers || []
@@ -643,12 +712,24 @@ app.get(['/api/partner/merchants', '/api/partner/merchants/:partnerId'], async (
 });
 
 // Partner Transactions
-app.get(['/api/partner/transactions', '/api/partner/transactions/:partnerId'], async (req, res) => {
+app.get(['/api/partner/transactions', '/api/partner/transactions/:partnerId', '/partner/transactions', '/partner/transactions/:partnerId'], async (req, res) => {
   try {
     const partnerId = req.params.partnerId || req.userId || req.query.partnerId;
     if (!partnerId) return res.status(400).json({ success: false, error: 'Partner ID is required' });
+    const user = await db.getUserById(partnerId);
+    if (user && (user.role === 'deboarded' || user.deboarded_at)) {
+      return res.status(403).json({
+        success: false,
+        isDeboarded: true,
+        error: 'You have been deboarded from the system.',
+        message: 'You have been deboarded from the system. Please contact customer support for more assistance.'
+      });
+    }
     const allTx = await db.getAllTransactions();
     const dashboard = await db.getPartnerDashboard(partnerId);
+    if (dashboard.isDeboarded) {
+      return res.status(403).json(dashboard);
+    }
     const sellerIds = (dashboard.referredSellers || []).map(s => String(s.id || s._id));
     const partnerTx = allTx.filter(t => sellerIds.includes(String(t.userId || t.user_id)));
     res.json({
@@ -661,11 +742,19 @@ app.get(['/api/partner/transactions', '/api/partner/transactions/:partnerId'], a
 });
 
 // Partner Bank Details
-app.get(['/api/partner/bank-details', '/api/partner/bank-details/:partnerId'], async (req, res) => {
+app.get(['/api/partner/bank-details', '/api/partner/bank-details/:partnerId', '/partner/bank-details', '/partner/bank-details/:partnerId'], async (req, res) => {
   try {
     const partnerId = req.params.partnerId || req.userId || req.query.partnerId;
     if (!partnerId) return res.status(400).json({ success: false, error: 'Partner ID required' });
     const user = await db.getUserById(partnerId);
+    if (user && (user.role === 'deboarded' || user.deboarded_at)) {
+      return res.status(403).json({
+        success: false,
+        isDeboarded: true,
+        error: 'You have been deboarded from the system.',
+        message: 'You have been deboarded from the system. Please contact customer support for more assistance.'
+      });
+    }
     let bankDetails = {};
     if (user) {
       bankDetails = user.bankDetails || user.bank_details || {};

@@ -22,6 +22,8 @@ class AuthState {
   final String? phoneNumber;
   final bool isRegistered;
   final bool isInitialized;
+  final bool isDeboarded;
+  final String? deboardedMessage;
 
   AuthState({
     this.user,
@@ -31,6 +33,8 @@ class AuthState {
     this.phoneNumber,
     this.isRegistered = false,
     this.isInitialized = false,
+    this.isDeboarded = false,
+    this.deboardedMessage,
   });
 
   AuthState copyWith({
@@ -41,6 +45,8 @@ class AuthState {
     String? phoneNumber,
     bool? isRegistered,
     bool? isInitialized,
+    bool? isDeboarded,
+    String? deboardedMessage,
   }) {
     return AuthState(
       user: user ?? this.user,
@@ -50,6 +56,8 @@ class AuthState {
       phoneNumber: phoneNumber ?? this.phoneNumber,
       isRegistered: isRegistered ?? this.isRegistered,
       isInitialized: isInitialized ?? this.isInitialized,
+      isDeboarded: isDeboarded ?? this.isDeboarded,
+      deboardedMessage: deboardedMessage ?? this.deboardedMessage,
     );
   }
 }
@@ -63,6 +71,17 @@ class AuthNotifier extends StateNotifier<AuthState> {
     checkSession();
   }
 
+  Future<void> triggerDeboarded({String? message}) async {
+    await _secureStorage.clearTokens();
+    state = AuthState(
+      isInitialized: true,
+      isRegistered: false,
+      isDeboarded: true,
+      deboardedMessage: message ??
+          'You have been deboarded from the system.\nPlease contact customer support for more assistance.',
+    );
+  }
+
   Future<void> checkSession() async {
     state = state.copyWith(loading: true);
     try {
@@ -71,6 +90,14 @@ class AuthNotifier extends StateNotifier<AuthState> {
       if (token != null) {
         try {
           final response = await _apiClient.dio.get('/api/auth/me');
+          if (response.data['isDeboarded'] == true ||
+              response.data['user']?['role'] == 'deboarded') {
+            await triggerDeboarded(
+              message: response.data['message']?.toString() ??
+                  'You have been deboarded from the system.\nPlease contact customer support for more assistance.',
+            );
+            return;
+          }
           if (response.data['success'] == true && response.data['user'] != null) {
             final user = UserModel.fromJson(response.data['user']);
             state = AuthState(
@@ -80,6 +107,16 @@ class AuthNotifier extends StateNotifier<AuthState> {
               isInitialized: true,
               phoneNumber: tempPhone,
             );
+            return;
+          }
+        } on DioException catch (e) {
+          if (e.response?.statusCode == 403 &&
+              (e.response?.data?['isDeboarded'] == true ||
+                  e.response?.data?['error']?.toString().toLowerCase().contains('deboard') == true)) {
+            final msg = e.response?.data?['message']?.toString() ??
+                e.response?.data?['error']?.toString() ??
+                'You have been deboarded from the system.\nPlease contact customer support for more assistance.';
+            await triggerDeboarded(message: msg);
             return;
           }
         } catch (_) {
@@ -167,6 +204,16 @@ class AuthNotifier extends StateNotifier<AuthState> {
         data: {'email': email.toLowerCase().trim(), 'password': password},
       );
 
+      if (response.data['isDeboarded'] == true ||
+          response.data['user']?['role'] == 'deboarded') {
+        await triggerDeboarded(
+          message: response.data['message']?.toString() ??
+              response.data['error']?.toString() ??
+              'You have been deboarded from the system.\nPlease contact customer support for more assistance.',
+        );
+        return false;
+      }
+
       if (response.data['success'] == true) {
         final token = response.data['token'] as String;
         final user = UserModel.fromJson(response.data['user']);
@@ -190,6 +237,16 @@ class AuthNotifier extends StateNotifier<AuthState> {
         return false;
       }
     } on DioException catch (e) {
+      if (e.response?.statusCode == 403 &&
+          (e.response?.data?['isDeboarded'] == true ||
+              e.response?.data?['error']?.toString().toLowerCase().contains('deboard') == true)) {
+        final msg = e.response?.data?['message']?.toString() ??
+            e.response?.data?['error']?.toString() ??
+            'You have been deboarded from the system.\nPlease contact customer support for more assistance.';
+        await triggerDeboarded(message: msg);
+        return false;
+      }
+
       String message = "Invalid credentials.";
       if (e.response?.data != null && e.response?.data["error"] != null) {
         message = e.response?.data["error"].toString() ?? message;

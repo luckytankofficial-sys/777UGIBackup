@@ -49,7 +49,11 @@ final dioProvider = Provider<Dio>((ref) {
           } catch (_) {}
         }
 
-        if (error.response?.statusCode == 401) {
+        if (error.response?.statusCode == 401 ||
+            (error.response?.statusCode == 403 &&
+                (error.response?.data is Map &&
+                    (error.response?.data["isDeboarded"] == true ||
+                        error.response?.data["error"]?.toString().toLowerCase().contains("deboard") == true)))) {
           await storage.clearSession();
         }
         return handler.next(error);
