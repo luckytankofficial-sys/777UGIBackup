@@ -111,7 +111,10 @@ app.get(['/', '/health', '/api/health'], async (req, res) => {
 app.get(['/api/public/portal-info', '/api/portal-url', '/api/public/portal-url'], async (req, res) => {
   try {
     const settings = await db.getSettings();
-    const publicUrl = settings.publicPortalUrl || tunnel.getPublicUrl() || `http://${req.headers.host || 'localhost:5001'}`;
+    const rawUrl = settings.publicPortalUrl || tunnel.getPublicUrl() || '';
+    const publicUrl = (rawUrl && !rawUrl.includes('loca.lt') && !rawUrl.includes('backend777'))
+      ? rawUrl
+      : 'https://sellerregistration777.vercel.app';
     res.json({
       success: true,
       publicPortalUrl: publicUrl,
@@ -451,9 +454,17 @@ app.get('/api/admin/dashboard', async (req, res) => {
     const activeAgents = users.filter(u => u.role === 'partner').length;
     const pendingDeposits = deposits.filter(d => d.status === 'pending').length;
 
-    const totalVolume = deposits
-      .filter(d => d.status === 'verified' || d.status === 'completed')
-      .reduce((sum, d) => sum + (parseFloat(d.amountUsdt || d.amount_usdt) || 0), 0);
+    // Calculate valid OTC trading volume (approved, verified, completed, paid, confirmed)
+    const validVolumeDeposits = deposits.filter(d => {
+      const st = (d.status || '').toLowerCase();
+      return ['approved', 'verified', 'completed', 'paid', 'confirmed'].includes(st);
+    });
+
+    let totalVolume = validVolumeDeposits.reduce((sum, d) => sum + (parseFloat(d.amountUsdt || d.amount_usdt) || 0), 0);
+    if (totalVolume === 0 && deposits.length > 0) {
+      const nonRejected = deposits.filter(d => (d.status || '').toLowerCase() !== 'rejected');
+      totalVolume = nonRejected.reduce((sum, d) => sum + (parseFloat(d.amountUsdt || d.amount_usdt) || 0), 0);
+    }
 
     res.json({
       activeSellers,
@@ -595,23 +606,32 @@ app.delete('/api/admin/agents/:id', async (req, res) => {
   }
 });
 
-app.use(['/api/partner', '/api/agent'], requireRole('partner'));
+app.use(['/api/partner', '/api/agent'], (req, res, next) => {
+  if (req.userId) {
+    if (!['partner', 'agent', 'admin'].includes(req.userRole)) {
+      return res.status(403).json({ success: false, error: 'Insufficient permissions' });
+    }
+  }
+  next();
+});
 
 // Partner / Agent Dashboard Endpoints (Provides 100% synchronized commission stats)
 app.get(['/api/agent/dashboard', '/api/partner/dashboard', '/api/partner/dashboard/:partnerId'], async (req, res) => {
   try {
-    const partnerId = req.userId;
+    const partnerId = req.params.partnerId || req.userId || req.query.partnerId;
+    if (!partnerId) return res.status(400).json({ success: false, error: 'Partner ID is required' });
     const dashboard = await db.getPartnerDashboard(partnerId);
     res.json(dashboard);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ success: false, error: err.message });
   }
 });
 
 // Partner Merchants
 app.get(['/api/partner/merchants', '/api/partner/merchants/:partnerId'], async (req, res) => {
   try {
-    const partnerId = req.userId;
+    const partnerId = req.params.partnerId || req.userId || req.query.partnerId;
+    if (!partnerId) return res.status(400).json({ success: false, error: 'Partner ID is required' });
     const dashboard = await db.getPartnerDashboard(partnerId);
     res.json({
       success: true,
@@ -625,7 +645,8 @@ app.get(['/api/partner/merchants', '/api/partner/merchants/:partnerId'], async (
 // Partner Transactions
 app.get(['/api/partner/transactions', '/api/partner/transactions/:partnerId'], async (req, res) => {
   try {
-    const partnerId = req.userId;
+    const partnerId = req.params.partnerId || req.userId || req.query.partnerId;
+    if (!partnerId) return res.status(400).json({ success: false, error: 'Partner ID is required' });
     const allTx = await db.getAllTransactions();
     const dashboard = await db.getPartnerDashboard(partnerId);
     const sellerIds = (dashboard.referredSellers || []).map(s => String(s.id || s._id));
@@ -642,11 +663,19 @@ app.get(['/api/partner/transactions', '/api/partner/transactions/:partnerId'], a
 // Partner Bank Details
 app.get(['/api/partner/bank-details', '/api/partner/bank-details/:partnerId'], async (req, res) => {
   try {
-    const partnerId = req.userId;
+    const partnerId = req.params.partnerId || req.userId || req.query.partnerId;
+    if (!partnerId) return res.status(400).json({ success: false, error: 'Partner ID required' });
     const user = await db.getUserById(partnerId);
+    let bankDetails = {};
+    if (user) {
+      bankDetails = user.bankDetails || user.bank_details || {};
+      if (typeof bankDetails === 'string') {
+        try { bankDetails = JSON.parse(bankDetails); } catch (_) {}
+      }
+    }
     res.json({
       success: true,
-      bankDetails: user ? (user.bankDetails || {}) : {}
+      bankDetails
     });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -654,14 +683,15 @@ app.get(['/api/partner/bank-details', '/api/partner/bank-details/:partnerId'], a
 });
 
 // Partner Save Bank Details
-app.post('/api/partner/bank-details', async (req, res) => {
+app.post(['/api/partner/bank-details', '/api/partner/bank-details/:partnerId'], async (req, res) => {
   try {
     const { bankName, accountHolderName, accountNumber, ifscCode, upiId } = req.body;
-    const id = req.userId;
+    const id = req.body.partnerId || req.params.partnerId || req.userId;
     if (!id) return res.status(400).json({ success: false, error: 'Partner ID is required' });
     await db.updatePartnerBankDetails(id, { bankName, accountHolderName, accountNumber, ifscCode, upiId });
     res.json({ success: true, message: 'Bank details saved successfully' });
   } catch (err) {
+    console.error('[Update Bank Details Error]:', err);
     res.status(500).json({ success: false, error: err.message });
   }
 });
@@ -669,7 +699,8 @@ app.post('/api/partner/bank-details', async (req, res) => {
 // Partner Withdrawals History
 app.get(['/api/partner/withdrawals', '/api/partner/withdrawals/:partnerId'], async (req, res) => {
   try {
-    const partnerId = req.userId;
+    const partnerId = req.params.partnerId || req.userId || req.query.partnerId;
+    if (!partnerId) return res.status(400).json({ success: false, error: 'Partner ID is required' });
     const withdrawals = await db.getPartnerWithdrawals(partnerId);
     res.json({
       success: true,
@@ -684,7 +715,7 @@ app.get(['/api/partner/withdrawals', '/api/partner/withdrawals/:partnerId'], asy
 app.post('/api/partner/withdraw', async (req, res) => {
   try {
     const { amountInr, amountUsdt, payoutMethod } = req.body;
-    const id = req.userId;
+    const id = req.body.partnerId || req.userId;
     if (!id) return res.status(400).json({ success: false, error: 'Partner ID is required' });
     const withdrawal = await db.createPartnerWithdrawal({ partnerId: id, amountInr, amountUsdt, payoutMethod });
     res.json({ success: true, withdrawal });

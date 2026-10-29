@@ -181,9 +181,13 @@ function formatTransaction(tx) {
     commissionAmount: Number(tx.commission_amount !== undefined ? tx.commission_amount : (tx.commissionAmount || 0)),
     payout: formattedPayout,
     createdAt: tx.created_at || tx.createdAt || new Date().toISOString(),
-    userName: tx.user_name || tx.userName || tx.users?.name || 'Unknown',
+    userName: tx.user_name || tx.userName || tx.users?.name || 'Merchant',
     userEmail: tx.user_email || tx.userEmail || tx.users?.email || '',
-    userPhone: tx.user_phone || tx.userPhone || tx.users?.phone || ''
+    userPhone: tx.user_phone || tx.userPhone || tx.users?.phone || '',
+    sellerName: tx.user_name || tx.userName || tx.users?.name || tx.sellerName || 'Merchant',
+    sellerEmail: tx.user_email || tx.userEmail || tx.users?.email || tx.sellerEmail || '',
+    sellerPhone: tx.user_phone || tx.userPhone || tx.users?.phone || tx.sellerPhone || '',
+    sellerBank: formattedPayout.bankDetails || {}
   };
 }
 
@@ -363,7 +367,10 @@ async function getSettings() {
       const { rows } = await pgPool.query('SELECT * FROM settings WHERE id = 1');
       const data = rows[0];
       if (data) {
-        const publicPortalUrl = data.public_portal_url || tunnelUrl || '';
+        const rawPortal = data.public_portal_url || tunnelUrl || '';
+        const publicPortalUrl = (rawPortal && !rawPortal.includes('loca.lt') && !rawPortal.includes('backend777'))
+          ? rawPortal
+          : 'https://sellerregistration777.vercel.app';
         return {
           exchangeRate: (data.exchange_rate && Number(data.exchange_rate) > 0) ? Number(data.exchange_rate) : 92.5,
           partnerRate: (data.partner_rate && Number(data.partner_rate) > 0) ? Number(data.partner_rate) : 0.50,
@@ -394,7 +401,10 @@ async function getSettings() {
       .maybeSingle();
 
     if (data) {
-      const publicPortalUrl = data.public_portal_url || tunnelUrl || '';
+      const rawPortal = data.public_portal_url || tunnelUrl || '';
+      const publicPortalUrl = (rawPortal && !rawPortal.includes('loca.lt') && !rawPortal.includes('backend777'))
+        ? rawPortal
+        : 'https://sellerregistration777.vercel.app';
       return {
         exchangeRate: Number(data.exchange_rate || 92.5),
         partnerRate: Number(data.partner_rate || 0.50),
@@ -1317,10 +1327,13 @@ async function getPartnerDashboard(partnerId) {
   const totalCommissionUsdt = enriched.totalCommissionUsdt || 0;
   const totalCommissionInr = enriched.totalEarnedInr || parseFloat((totalCommissionUsdt * sellingRate).toFixed(2));
 
-  const publicPortalUrl = settings.publicPortalUrl || tunnel.getPublicUrl() || '';
+  const rawPortal = settings.publicPortalUrl || tunnel.getPublicUrl() || '';
+  const publicPortalUrl = (rawPortal && !rawPortal.includes('loca.lt') && !rawPortal.includes('backend777'))
+    ? rawPortal
+    : 'https://sellerregistration777.vercel.app';
   const refCode = partner.referralCode || 'AGENT001';
-  const sellerSignupUrl = publicPortalUrl ? `${publicPortalUrl}/signup?ref=${refCode}` : '';
-  const sellerDownloadUrl = publicPortalUrl ? `${publicPortalUrl}/download/seller-app.apk` : '';
+  const sellerSignupUrl = `${publicPortalUrl}/signup?ref=${refCode}`;
+  const sellerDownloadUrl = `${publicPortalUrl}/download/seller-app.apk`;
 
   return {
     success: true,

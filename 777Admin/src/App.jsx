@@ -21,7 +21,6 @@ import {
   ShieldCheck,
   Activity,
   ArrowUpRight,
-  Server,
   Lock,
   Mail,
   User,
@@ -60,18 +59,28 @@ export default function App() {
 
   // Config & API Host
   const [apiHost, setApiHost] = useState(() => {
-    let host = (import.meta.env.VITE_API_BASE_URL || localStorage.getItem('apiHost') || 'http://127.0.0.1:5001').trim();
+    let stored = localStorage.getItem('apiHost');
+    if (stored && (stored.includes('127.0.0.1') || stored.includes('localhost') || stored.includes('onrender.com') || stored.includes('.loca.lt') || stored.includes('.ngrok') || stored.includes('.lhr.life'))) {
+      stored = null;
+      localStorage.removeItem('apiHost');
+    }
+    let host = (import.meta.env.VITE_API_BASE_URL || stored || 'https://backend777.vercel.app').trim();
     host = host.replace(/\/api\/?$/, '').replace(/\/+$/, '');
     localStorage.setItem('apiHost', host);
     return host;
   });
-  const [showHostModal, setShowHostModal] = useState(false);
-  const [tempHost, setTempHost] = useState(apiHost);
 
   // Authentication State
   const [token, setToken] = useState(localStorage.getItem('admin_token') || '');
-  const [adminUser, setAdminUser] = useState(JSON.parse(localStorage.getItem('admin_user')) || null);
-  const [authForm, setAuthForm] = useState({ email: '', password: '' });
+  const [adminUser, setAdminUser] = useState(() => {
+    try {
+      const val = localStorage.getItem('admin_user');
+      return val ? JSON.parse(val) : null;
+    } catch (_) {
+      return null;
+    }
+  });
+  const [authForm, setAuthForm] = useState({ username: '', password: '' });
   const [authError, setAuthError] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -131,6 +140,7 @@ export default function App() {
   const [agentToDeboard, setAgentToDeboard] = useState(null);
   const [showAgentPassword, setShowAgentPassword] = useState(false);
   const [isEditingPassword, setIsEditingPassword] = useState(false);
+  const [newAgentPasswordInput, setNewAgentPasswordInput] = useState('');
   const [passwordUpdateLoading, setPasswordUpdateLoading] = useState(false);
   const [showCleanupModal, setShowCleanupModal] = useState(false);
   const [cleanupDays, setCleanupDays] = useState('all');
@@ -201,7 +211,9 @@ export default function App() {
   };
 
   // Live calculated metrics across application (Guarantees zero sample entries)
-  const cleanVolume = deposits.filter(d => !isSampleDeposit(d) && ['approved', 'verified', 'confirmed', 'paid'].includes((d.status || '').toLowerCase())).reduce((acc, d) => acc + (d.amountUsdt || 0), 0);
+  const cleanVolume = deposits.filter(d => !isSampleDeposit(d) && ['approved', 'verified', 'confirmed', 'paid'].includes((d.status || '').toLowerCase())).reduce((acc, d) => acc + (parseFloat(d.amountUsdt || d.amount_usdt) || 0), 0);
+  const totalSubmittedVolume = deposits.filter(d => !isSampleDeposit(d) && (d.status || '').toLowerCase() !== 'rejected').reduce((acc, d) => acc + (parseFloat(d.amountUsdt || d.amount_usdt) || 0), 0);
+  const liveOtcVolume = cleanVolume > 0 ? cleanVolume : (totalSubmittedVolume > 0 ? totalSubmittedVolume : (parseFloat(metrics.totalVolume) || 0));
   const cleanSellersCount = users.filter(u => u.role === 'seller' && !isSampleUser(u)).length;
   const cleanAgentsCount = agents.filter(a => !isSampleUser(a)).length;
   const pendingDepositsCount = deposits.filter(d => !isSampleDeposit(d) && (d.status || '').toLowerCase() === 'pending').length;
@@ -267,18 +279,11 @@ export default function App() {
     'Content-Type': 'application/json'
   });
 
-  // Save Settings
-  const saveHost = () => {
-    localStorage.setItem('apiHost', tempHost);
-    setApiHost(tempHost);
-    setShowHostModal(false);
-  };
-
   // Login handler
   const handleLogin = async (e) => {
     e.preventDefault();
-    if (!authForm.email || !authForm.password) {
-      setAuthError('Please fill in all credentials.');
+    if (!authForm.username || !authForm.password) {
+      setAuthError('Please enter your username and password.');
       return;
     }
     setAuthLoading(true);
@@ -289,7 +294,11 @@ export default function App() {
       const res = await fetch(`${apiHost}/api/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(authForm)
+        body: JSON.stringify({
+          username: authForm.username.trim(),
+          email: authForm.username.trim(),
+          password: authForm.password
+        })
       });
       const data = await res.json();
       if (res.ok && data.success) {
@@ -319,10 +328,23 @@ export default function App() {
     setAdminUser(null);
   };
 
+  // Auth Expiration Handler
+  const handleAuthError = () => {
+    localStorage.removeItem('admin_token');
+    localStorage.removeItem('admin_user');
+    setToken('');
+    setAdminUser(null);
+    setAuthError('Your session has expired. Please log in again.');
+  };
+
   // Fetch dashboard metrics
   const fetchMetrics = async () => {
     try {
       const res = await fetch(`${apiHost}/api/admin/dashboard`, { headers: getHeaders() });
+      if (res.status === 401) {
+        handleAuthError();
+        return;
+      }
       if (res.ok) {
         const data = await res.json();
         setMetrics(prev => ({
@@ -340,12 +362,17 @@ export default function App() {
   const fetchSettings = async () => {
     try {
       const res = await fetch(`${apiHost}/api/admin/settings`, { headers: getHeaders() });
+      if (res.status === 401) {
+        handleAuthError();
+        return;
+      }
       if (res.ok) {
         const data = await res.json();
         const rateVal = typeof data.exchangeRate === 'object' && data.exchangeRate !== null
           ? data.exchangeRate.rateInrPerUsdt
           : data.exchangeRate;
-        setExchangeRate(rateVal ? rateVal.toString() : '92.5');
+        const buyRate = (rateVal && parseFloat(rateVal) > 0) ? rateVal.toString() : '92.5';
+        setExchangeRate(buyRate);
         if (data.sellingRate) setSellingRate(data.sellingRate.toString());
         if (data.wallets) setWallets(data.wallets);
         if (data.defaultAgentId) {
@@ -375,47 +402,72 @@ export default function App() {
     fetchMetrics();
     fetchSettings();
 
-    if (activeTab === 'kyc') {
-      fetch(`${apiHost}/api/admin/users`, { headers: getHeaders() })
-        .then(res => res.json())
-        .then(data => Array.isArray(data) && setUsers(data.filter(u => !isSampleUser(u))))
-        .catch(err => console.error(err));
-    }
-    if (activeTab === 'deposits' || activeTab === 'dashboard') {
-      fetch(`${apiHost}/api/admin/deposits`, { headers: getHeaders() })
-        .then(res => res.json())
-        .then(data => {
-          if (Array.isArray(data)) {
-            const clean = data.filter(d => !isSampleDeposit(d)).reverse();
-            setDeposits(clean);
-            const pCount = clean.filter(d => (d.status || '').toLowerCase() === 'pending').length;
-            setMetrics(prev => ({ ...prev, pendingDeposits: pCount }));
-          }
-        })
-        .catch(err => console.error(err));
+    // Always fetch Agents so referral network & counters are always up-to-date
+    fetch(`${apiHost}/api/admin/agents`, { headers: getHeaders() })
+      .then(res => {
+        if (res.status === 401) { handleAuthError(); return []; }
+        return res.json();
+      })
+      .then(data => Array.isArray(data) && setAgents(data.filter(a => !isSampleUser(a))))
+      .catch(err => console.error(err));
 
-      fetch(`${apiHost}/api/admin/agents`, { headers: getHeaders() })
-        .then(res => res.json())
-        .then(data => Array.isArray(data) && setAgents(data.filter(a => !isSampleUser(a))))
-        .catch(err => console.error(err));
-    }
+    // Always fetch Users (registered merchants / sellers)
+    fetch(`${apiHost}/api/admin/users`, { headers: getHeaders() })
+      .then(res => {
+        if (res.status === 401) { handleAuthError(); return []; }
+        return res.json();
+      })
+      .then(data => Array.isArray(data) && setUsers(data.filter(u => !isSampleUser(u))))
+      .catch(err => console.error(err));
+
+    // Always fetch Deposits
+    fetch(`${apiHost}/api/admin/deposits`, { headers: getHeaders() })
+      .then(res => {
+        if (res.status === 401) { handleAuthError(); return []; }
+        return res.json();
+      })
+      .then(data => {
+        if (Array.isArray(data)) {
+          const clean = data.filter(d => !isSampleDeposit(d)).reverse().map(d => {
+            const rawName = (d.sellerName && d.sellerName !== 'Merchant') ? d.sellerName : (d.userName && d.userName !== 'Merchant' && d.userName !== 'Unknown' ? d.userName : '');
+            const rawEmail = d.sellerEmail || d.userEmail || '';
+            const rawPhone = d.sellerPhone || d.userPhone || '';
+            const rawBank = d.sellerBank || d.payout?.bankDetails || (typeof d.userId === 'object' ? d.userId?.bankDetails : null) || {};
+            return {
+              ...d,
+              sellerName: rawName || 'Merchant',
+              userName: rawName || 'Merchant',
+              sellerEmail: rawEmail,
+              userEmail: rawEmail,
+              sellerPhone: rawPhone,
+              userPhone: rawPhone,
+              sellerBank: rawBank
+            };
+          });
+          setDeposits(clean);
+          const pCount = clean.filter(d => (d.status || '').toLowerCase() === 'pending').length;
+          const approvedOrValid = clean.filter(d => ['approved', 'verified', 'confirmed', 'paid'].includes((d.status || '').toLowerCase()));
+          const calcVol = approvedOrValid.reduce((sum, d) => sum + (parseFloat(d.amountUsdt || d.amount_usdt) || 0), 0);
+          setMetrics(prev => ({
+            ...prev,
+            pendingDeposits: pCount,
+            totalVolume: calcVol > 0 ? calcVol : prev.totalVolume
+          }));
+        }
+      })
+      .catch(err => console.error(err));
+
     if (activeTab === 'payouts') {
       fetch(`${apiHost}/api/admin/payouts`, { headers: getHeaders() })
         .then(res => res.json())
         .then(data => Array.isArray(data) && setPayouts(data.filter(p => !isSampleDeposit(p)).reverse()))
         .catch(err => console.error(err));
     }
-    if (activeTab === 'agents' || activeTab === 'settings') {
-      fetch(`${apiHost}/api/admin/agents`, { headers: getHeaders() })
-        .then(res => res.json())
-        .then(data => Array.isArray(data) && setAgents(data.filter(a => !isSampleUser(a))))
-        .catch(err => console.error(err));
-    }
     if (activeTab === 'logs') {
       fetch(`${apiHost}/api/admin/logs`, { headers: getHeaders() })
         .then(res => res.json())
         .then(data => {
-          setLogs([]);
+          setLogs(Array.isArray(data) ? data : []);
         })
         .catch(err => console.error(err));
     }
@@ -513,13 +565,22 @@ export default function App() {
 
       const shortTx = d.txHash ? `${d.txHash.substring(0, 8)}...${d.txHash.substring(d.txHash.length - 6)}` : 'N/A';
 
+      const matchedUser = users.find(u => String(u.id || u._id) === String(d.userId || d.user_id));
+      const sName = (d.sellerName && d.sellerName !== 'Merchant') 
+        ? d.sellerName 
+        : (d.userName && d.userName !== 'Merchant' && d.userName !== 'Unknown' 
+          ? d.userName 
+          : (matchedUser?.name || 'Merchant'));
+      const sEmail = d.sellerEmail || d.userEmail || matchedUser?.email || '';
+      const sPhone = d.sellerPhone || d.userPhone || matchedUser?.phone || '';
+
       return `
         <tr style="background: ${index % 2 === 0 ? '#ffffff' : '#f8fafc'};">
           <td style="padding: 7px 8px; border-bottom: 1px solid #e2e8f0; text-align: center; font-weight: 600; color: #64748b;">${index + 1}</td>
           <td style="padding: 7px 8px; border-bottom: 1px solid #e2e8f0; font-family: monospace; font-size: 8.5px; white-space: nowrap;">${formattedDate}</td>
           <td style="padding: 7px 8px; border-bottom: 1px solid #e2e8f0;">
-            <div style="font-weight: 700; color: #0f172a;">${d.sellerName || 'Merchant'}</div>
-            <div style="font-size: 8px; color: #64748b;">${d.sellerEmail || ''}</div>
+            <div style="font-weight: 700; color: #0f172a;">${sName}</div>
+            <div style="font-size: 8px; color: #64748b;">${sEmail}${sPhone ? ` • ${sPhone}` : ''}</div>
           </td>
           <td style="padding: 7px 8px; border-bottom: 1px solid #e2e8f0; text-align: center;">
             <span style="display: inline-block; padding: 2px 6px; border-radius: 4px; font-weight: 700; font-size: 8.5px; background: #e0f2fe; color: #0284c7;">${d.network || 'TRC20'}</span>
@@ -1008,10 +1069,11 @@ export default function App() {
         alert(`✅ Live OTC Rates successfully updated! Buy: ₹${exchangeRate} | Sell: ₹${sellingRate || 'N/A'}`);
         setRefreshTrigger(p => p + 1);
       } else {
-        alert('Failed to update live OTC rates.');
+        const errData = await res.json().catch(() => ({}));
+        alert(`❌ Failed to update live OTC rates: ${errData.error || res.statusText || 'Server error'}`);
       }
     } catch (err) {
-      alert('Connection error.');
+      alert(`Connection error: ${err.message}`);
     } finally {
       setActionLoading(false);
     }
@@ -1125,9 +1187,10 @@ export default function App() {
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        alert(`✅ Password successfully updated for ${selectedAgentDetail?.name || "Agent"}! New password: ${data.password}`);
-        setSelectedAgentDetail(prev => ({ ...prev, password: data.password }));
-        setAgents(prev => prev.map(a => (a.id === agentId || a._id === agentId) ? { ...a, password: data.password } : a));
+        alert(`✅ Password successfully updated for ${selectedAgentDetail?.name || "Agent"}.`);
+        const updatedPass = newAgentPasswordInput.trim();
+        setSelectedAgentDetail(prev => ({ ...prev, password: updatedPass }));
+        setAgents(prev => prev.map(a => (a.id === agentId || a._id === agentId) ? { ...a, password: updatedPass } : a));
         setIsEditingPassword(false);
         setNewAgentPasswordInput('');
         setShowAgentPassword(true);
@@ -1695,15 +1758,16 @@ export default function App() {
           <form onSubmit={handleLogin}>
             <div className="form-group">
               <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontWeight: '600' }}>
-                <Mail size={14} style={{ color: '#10b981' }} /> Email Address
+                <User size={14} style={{ color: '#10b981' }} /> Username
               </label>
               <input
                 className="form-input"
                 type="text"
-                placeholder="admin@777.com"
-                value={authForm.email}
-                onChange={(e) => setAuthForm({ ...authForm, email: e.target.value })}
+                placeholder="Enter Admin Username"
+                value={authForm.username}
+                onChange={(e) => setAuthForm({ ...authForm, username: e.target.value })}
                 required
+                autoFocus
               />
             </div>
             
@@ -1775,60 +1839,7 @@ export default function App() {
               )}
             </button>
           </form>
-
-          <div style={{ marginTop: '1.5rem', textAlign: 'center' }}>
-            <button
-              type="button"
-              onClick={() => { setTempHost(apiHost); setShowHostModal(true); }}
-              style={{
-                background: 'rgba(255, 255, 255, 0.04)',
-                border: '1px solid var(--border-color)',
-                borderRadius: '99px',
-                padding: '0.35rem 0.85rem',
-                color: 'var(--text-muted)',
-                cursor: 'pointer',
-                fontSize: '0.75rem',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '0.45rem',
-                transition: 'var(--transition-smooth)'
-              }}
-            >
-              <Server size={12} style={{ color: '#10b981' }} />
-              <span>Node: {apiHost ? apiHost.replace('https://', '').replace('http://', '') : 'Default'}</span>
-            </button>
-          </div>
         </div>
-
-        {/* Dynamic API Host Modals */}
-        {showHostModal && (
-          <div className="modal-overlay">
-            <div className="modal-content" style={{ maxWidth: '400px' }}>
-              <div className="modal-header">
-                <h3 className="modal-title">API Server Config</h3>
-                <button className="modal-close" onClick={() => setShowHostModal(false)}>×</button>
-              </div>
-              <div className="modal-body">
-                <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '1rem' }}>
-                  Specify the address of your 777 Gateway backend service:
-                </p>
-                <div className="form-group">
-                  <label className="form-label">Backend URL</label>
-                  <input
-                    className="form-input"
-                    type="text"
-                    value={tempHost}
-                    onChange={(e) => setTempHost(e.target.value)}
-                  />
-                </div>
-              </div>
-              <div className="modal-footer">
-                <button className="btn btn-secondary" onClick={() => setShowHostModal(false)}>Cancel</button>
-                <button className="btn btn-primary" onClick={saveHost}>Save & Apply</button>
-              </div>
-            </div>
-          </div>
-        )}
       </div>
     );
   }
@@ -1946,7 +1957,7 @@ export default function App() {
             <div className="user-avatar">{adminUser?.name?.substring(0, 2).toUpperCase() || 'AD'}</div>
             <div className="user-details">
               <span className="user-name">{adminUser?.name || 'Master Admin'}</span>
-              <span className="user-role">{adminUser?.email || 'admin@777'}</span>
+              <span className="user-role">{adminUser?.role === 'admin' ? 'Super Admin' : (adminUser?.role || 'Admin')}</span>
             </div>
           </div>
           <button className="logout-button" onClick={handleLogout}>
@@ -2002,11 +2013,11 @@ export default function App() {
                 <div>
                   <p className="metric-label">Total OTC Volume</p>
                   <h3 className="metric-value">
-                    ${(metrics.totalVolume || 0).toLocaleString()}{' '}
+                    ${liveOtcVolume.toLocaleString()}{' '}
                     <span style={{ fontSize: '0.85rem', color: 'var(--accent-cyan)', fontWeight: 600 }}>USDT</span>
                   </h3>
                   <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.35rem' }}>
-                    ≈ ₹{((metrics.totalVolume || 0) * (parseFloat(exchangeRate) || 92.5)).toLocaleString('en-IN', { maximumFractionDigits: 0 })} INR Equiv.
+                    ≈ ₹{(liveOtcVolume * (parseFloat(exchangeRate) || 92.5)).toLocaleString('en-IN', { maximumFractionDigits: 0 })} INR Equiv.
                   </p>
                 </div>
                 <div className="metric-icon-wrapper metric-icon-cyan" style={{
@@ -2099,7 +2110,7 @@ export default function App() {
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingTop: '0.75rem', borderTop: '1px solid var(--border-color)' }}>
                   <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                    Active Rate: <strong style={{ color: 'var(--accent-cyan)' }}>₹{parseFloat(exchangeRate).toFixed(2)}</strong> / USDT
+                    Active Rate: <strong style={{ color: 'var(--accent-cyan)' }}>₹{parseFloat(exchangeRate || 92.5).toFixed(2)}</strong> / USDT
                   </span>
                   <button
                     className="btn btn-primary btn-sm"
@@ -2357,11 +2368,13 @@ export default function App() {
 
             if (depositSearchQuery.trim()) {
               const q = depositSearchQuery.trim().toLowerCase();
-              const sName = (dep.sellerName || '').toLowerCase();
-              const sEmail = (dep.sellerEmail || '').toLowerCase();
+              const matchedUser = users.find(u => String(u.id || u._id) === String(dep.userId || dep.user_id));
+              const sName = (dep.sellerName || dep.userName || matchedUser?.name || '').toLowerCase();
+              const sEmail = (dep.sellerEmail || dep.userEmail || matchedUser?.email || '').toLowerCase();
+              const sPhone = (dep.sellerPhone || dep.userPhone || matchedUser?.phone || '').toLowerCase();
               const tx = (dep.txHash || '').toLowerCase();
               const net = (dep.network || '').toLowerCase();
-              return sName.includes(q) || sEmail.includes(q) || tx.includes(q) || net.includes(q);
+              return sName.includes(q) || sEmail.includes(q) || sPhone.includes(q) || tx.includes(q) || net.includes(q);
             }
             return true;
           });
@@ -2544,15 +2557,29 @@ export default function App() {
                             title="Click to view full transaction dossier and merchant/partner details"
                           >
                             <td>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-                                <div style={{ width: '32px', height: '32px', borderRadius: '8px', background: 'rgba(6, 182, 212, 0.12)', color: 'var(--accent-cyan)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '800', fontSize: '0.85rem', flexShrink: 0 }}>
-                                  {dep.sellerName ? dep.sellerName.charAt(0).toUpperCase() : 'S'}
-                                </div>
-                                <div style={{ maxWidth: '135px', overflow: 'hidden' }}>
-                                  <div style={{ fontWeight: '700', fontSize: '0.88rem', whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden' }}>{dep.sellerName || 'Merchant'}</div>
-                                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden' }} title={dep.sellerEmail}>{dep.sellerEmail}</div>
-                                </div>
-                              </div>
+                              {(() => {
+                                const matchedUser = users.find(u => String(u.id || u._id) === String(dep.userId || dep.user_id));
+                                const mName = (dep.sellerName && dep.sellerName !== 'Merchant') 
+                                  ? dep.sellerName 
+                                  : (dep.userName && dep.userName !== 'Merchant' && dep.userName !== 'Unknown' 
+                                    ? dep.userName 
+                                    : (matchedUser?.name || 'Merchant'));
+                                const mEmail = dep.sellerEmail || dep.userEmail || matchedUser?.email || '';
+                                const mPhone = dep.sellerPhone || dep.userPhone || matchedUser?.phone || '';
+                                const initial = mName ? mName.charAt(0).toUpperCase() : 'M';
+
+                                return (
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                                    <div style={{ width: '32px', height: '32px', borderRadius: '8px', background: 'rgba(6, 182, 212, 0.12)', color: 'var(--accent-cyan)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '800', fontSize: '0.85rem', flexShrink: 0 }}>
+                                      {initial}
+                                    </div>
+                                    <div style={{ maxWidth: '145px', overflow: 'hidden' }}>
+                                      <div style={{ fontWeight: '700', fontSize: '0.88rem', whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden' }} title={mName}>{mName}</div>
+                                      <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden' }} title={mEmail || mPhone}>{mEmail || mPhone}</div>
+                                    </div>
+                                  </div>
+                                );
+                              })()}
                             </td>
                             <td>
                               <span className={`network-badge badge-${(dep.network || '').toLowerCase()}`}>
@@ -4078,11 +4105,11 @@ export default function App() {
                       <div style={{ background: 'rgba(255, 255, 255, 0.02)', padding: '0.65rem 0.85rem', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
                         <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', display: 'block' }}>Login Email</span>
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '0.2rem' }}>
-                          <span style={{ fontSize: '0.9rem', fontWeight: '600', color: 'var(--text-main)' }}>{selectedAgentDetail.email}</span>
+                          <span style={{ fontSize: '0.9rem', fontWeight: '600', color: 'var(--text-main)' }}>{selectedAgentDetail?.email || 'N/A'}</span>
                           <button
                             type="button"
                             onClick={() => {
-                              navigator.clipboard.writeText(selectedAgentDetail.email);
+                              navigator.clipboard.writeText(selectedAgentDetail?.email || '');
                               alert('📋 Email copied to clipboard!');
                             }}
                             style={{ background: 'none', border: 'none', color: 'var(--accent-cyan)', cursor: 'pointer', fontSize: '0.8rem' }}
@@ -4097,7 +4124,7 @@ export default function App() {
                         <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', display: 'block' }}>Current Password</span>
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '0.2rem' }}>
                           <span style={{ fontSize: '0.95rem', fontWeight: 'bold', fontFamily: 'monospace', color: showAgentPassword ? '#00e676' : 'var(--text-muted)' }}>
-                            {showAgentPassword ? (selectedAgentDetail.password || 'password') : '••••••••••••'}
+                            {showAgentPassword ? (selectedAgentDetail?.password || 'Not Set (Click Change Password)') : '••••••••••••'}
                           </span>
                           <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
                             <button
@@ -4111,7 +4138,11 @@ export default function App() {
                             <button
                               type="button"
                               onClick={() => {
-                                navigator.clipboard.writeText(selectedAgentDetail.password || 'password');
+                                if (!selectedAgentDetail?.password) {
+                                  alert('⚠️ Password is not set. Please click Change Password to assign one.');
+                                  return;
+                                }
+                                navigator.clipboard.writeText(selectedAgentDetail.password);
                                 alert('📋 Password copied to clipboard!');
                               }}
                               style={{ background: 'rgba(0, 242, 254, 0.1)', border: 'none', color: 'var(--accent-cyan)', borderRadius: '4px', padding: '0.2rem 0.45rem', cursor: 'pointer', fontSize: '0.75rem' }}
@@ -4126,7 +4157,7 @@ export default function App() {
                   ) : (
                     <div style={{ background: 'rgba(0, 0, 0, 0.3)', padding: '0.85rem', borderRadius: '8px', border: '1px solid rgba(177, 75, 244, 0.3)' }}>
                       <label className="form-label" style={{ fontSize: '0.75rem', color: 'var(--accent-purple)', marginBottom: '0.4rem' }}>
-                        Set New Password for {selectedAgentDetail.name}
+                        Set New Password for {selectedAgentDetail?.name || 'Agent'}
                       </label>
                       <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
                         <input
@@ -4327,7 +4358,21 @@ export default function App() {
           const isApproved = ['approved', 'verified', 'confirmed'].includes(rawStatus);
           const isRejected = rawStatus === 'rejected';
 
-          const sellerBank = dep.sellerBank || dep.userId?.bankDetails || null;
+          // Match registered seller from users list
+          const matchedSeller = users.find(u => 
+            String(u.id || u._id) === String(dep.userId || dep.user_id) ||
+            (dep.userEmail && u.email === dep.userEmail) ||
+            (dep.sellerEmail && u.email === dep.sellerEmail)
+          );
+
+          const sellerName = (dep.sellerName && dep.sellerName !== 'Merchant') 
+            ? dep.sellerName 
+            : (dep.userName && dep.userName !== 'Merchant' && dep.userName !== 'Unknown' 
+              ? dep.userName 
+              : (matchedSeller?.name || 'Merchant'));
+          const sellerEmail = dep.sellerEmail || dep.userEmail || matchedSeller?.email || '';
+          const sellerPhone = dep.sellerPhone || dep.userPhone || matchedSeller?.phone || '';
+          const sellerBank = dep.sellerBank || dep.payout?.bankDetails || (typeof dep.userId === 'object' ? dep.userId?.bankDetails : null) || matchedSeller?.bankDetails || null;
           const inrTotal = ((dep.amountUsdt || 0) * (dep.rateLockedInr || 0));
           const explorerUrl = dep.network === 'TRC20' 
             ? `https://tronscan.org/#/transaction/${dep.txHash}` 
@@ -4483,21 +4528,21 @@ export default function App() {
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                       <span style={{ color: 'var(--text-muted)' }}>Merchant Seller:</span>
                       <strong style={{ color: 'var(--text-color)' }}>
-                        {dep.sellerName || dep.userId?.name || 'Merchant'}
-                        {(dep.sellerPhone || dep.userId?.phone) && (
+                        {sellerName}
+                        {sellerPhone && (
                           <span style={{ fontWeight: 'normal', color: 'var(--text-muted)', marginLeft: '0.4rem', fontSize: '0.8rem' }}>
-                            ({dep.sellerPhone || dep.userId?.phone})
+                            ({sellerPhone})
                           </span>
                         )}
                       </strong>
                     </div>
 
                     {/* Email Row */}
-                    {(dep.sellerEmail || dep.userId?.email) && (
+                    {sellerEmail && (
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                         <span style={{ color: 'var(--text-muted)' }}>Email:</span>
                         <span style={{ color: 'var(--text-color)', fontFamily: 'var(--font-mono)', fontSize: '0.8rem' }}>
-                          {dep.sellerEmail || dep.userId?.email}
+                          {sellerEmail}
                         </span>
                       </div>
                     )}
