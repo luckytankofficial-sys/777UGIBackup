@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>777 Gateway | Official Apps Download Hub</title>
+  <title>777 Gateway | App Downloads</title>
   <link rel="icon" type="image/png" href="/assets/777logo.png">
   <link rel="apple-touch-icon" href="/assets/777logo.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -15,14 +15,14 @@
       --card: #0f172a;
       --card-inner: #080d1a;
       --border: rgba(255, 255, 255, 0.1);
-      --border-focus: rgba(16, 185, 129, 0.4);
       --primary: #10b981;
       --primary-hover: #059669;
-      --partner-accent: #38bdf8;
-      --partner-hover: #0284c7;
+      --partner: #0284c7;
+      --partner-hover: #0369a1;
+      --telegram: #0088cc;
+      --telegram-hover: #0077b5;
       --text: #ffffff;
       --text-muted: #94a3b8;
-      --danger: #ef4444;
       --radius: 20px;
     }
 
@@ -41,574 +41,284 @@
       background: linear-gradient(135deg, rgba(255, 153, 51, 0.85) 0%, rgba(255, 255, 255, 0.8) 50%, rgba(19, 136, 8, 0.85) 100%);
       color: var(--text);
       display: flex;
-      flex-direction: column;
       align-items: center;
-      justify-content: flex-start;
-      padding: 24px 12px 40px;
+      justify-content: center;
+      padding: 20px 12px;
     }
 
-    .container {
-      width: min(880px, 95vw);
-      display: flex;
-      flex-direction: column;
-      gap: 20px;
-      margin: 0 auto;
-    }
-
-    /* Main Container Card */
-    .hub-card {
+    .main-card {
+      width: min(420px, 92vw);
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: var(--radius);
-      padding: 28px 24px 32px;
-      box-shadow: 0 24px 60px -15px rgba(0, 0, 0, 0.9);
+      padding: 26px 20px 24px;
+      box-shadow: 0 20px 50px -10px rgba(0, 0, 0, 0.85);
       position: relative;
-      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
     }
 
-    .hub-card::before {
-      content: '';
-      position: absolute;
-      top: -120px;
-      left: 50%;
-      transform: translateX(-50%);
-      width: 450px;
-      height: 250px;
-      background: radial-gradient(circle, rgba(16, 185, 129, 0.18) 0%, rgba(56, 189, 248, 0.1) 40%, transparent 70%);
-      pointer-events: none;
-    }
-
-    /* Header */
     .header-area {
       display: flex;
       flex-direction: column;
       align-items: center;
       text-align: center;
-      margin-bottom: 24px;
-      position: relative;
-      z-index: 1;
+      margin-bottom: 6px;
     }
 
-    .brand-logo-wrap {
-      position: relative;
-      margin-bottom: 12px;
-    }
-
-    .hub-logo {
-      width: 68px;
-      height: 68px;
-      border-radius: 16px;
+    .header-logo {
+      width: 56px;
+      height: 56px;
+      border-radius: 14px;
       object-fit: cover;
+      margin-bottom: 10px;
       border: 1.5px solid rgba(16, 185, 129, 0.4);
-      box-shadow: 0 8px 24px rgba(16, 185, 129, 0.3);
-      display: block;
+      box-shadow: 0 6px 20px rgba(16, 185, 129, 0.3);
     }
 
     .app-title {
-      font-size: 26px;
+      font-size: 21px;
       font-weight: 900;
       color: #ffffff;
-      letter-spacing: -0.5px;
+      letter-spacing: -0.4px;
       line-height: 1.2;
     }
 
-    .app-subtitle {
-      font-size: 13px;
+    .app-sub {
+      font-size: 12px;
       color: var(--text-muted);
-      margin-top: 4px;
+      margin-top: 3px;
       font-weight: 500;
     }
 
-    /* Live Rate Pill */
-    .rate-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      background: rgba(16, 185, 129, 0.12);
-      border: 1px solid rgba(16, 185, 129, 0.3);
-      border-radius: 20px;
-      padding: 6px 14px;
-      margin-top: 14px;
-      font-size: 12px;
-      font-weight: 700;
-      color: #34d399;
-    }
-
-    .live-dot {
-      width: 8px;
-      height: 8px;
-      background: #10b981;
-      border-radius: 50%;
-      box-shadow: 0 0 10px #10b981;
-      animation: pulse 1.8s infinite;
-    }
-
-    @keyframes pulse {
-      0%, 100% { opacity: 1; transform: scale(1); }
-      50% { opacity: 0.4; transform: scale(0.85); }
-    }
-
-    /* Dual App Grid */
-    .apps-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 20px;
-      margin-bottom: 24px;
-    }
-
-    @media (max-width: 720px) {
-      .apps-grid {
-        grid-template-columns: 1fr;
-        gap: 16px;
-      }
-      .hub-card {
-        padding: 22px 16px 26px;
-      }
-      .app-title {
-        font-size: 22px;
-      }
-    }
-
-    /* Individual App Card */
-    .app-card {
-      background: var(--card-inner);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 22px 18px;
+    /* Buttons Container */
+    .buttons-group {
       display: flex;
       flex-direction: column;
-      justify-content: space-between;
-      position: relative;
-      transition: transform 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+      gap: 14px;
+      margin-top: 6px;
     }
 
-    .app-card:hover {
-      transform: translateY(-3px);
-      border-color: rgba(255, 255, 255, 0.2);
-      box-shadow: 0 12px 30px -8px rgba(0, 0, 0, 0.7);
-    }
-
-    .card-seller:hover {
-      border-color: rgba(16, 185, 129, 0.4);
-    }
-
-    .card-partner:hover {
-      border-color: rgba(56, 189, 248, 0.4);
-    }
-
-    .card-head {
+    /* App Download Action Card / Button */
+    .app-btn {
       display: flex;
       align-items: center;
-      gap: 12px;
-      margin-bottom: 14px;
-    }
-
-    .app-icon-badge {
-      width: 48px;
-      height: 48px;
-      border-radius: 12px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 22px;
-      flex-shrink: 0;
-    }
-
-    .badge-seller {
-      background: rgba(16, 185, 129, 0.15);
-      border: 1px solid rgba(16, 185, 129, 0.35);
-      color: #34d399;
-    }
-
-    .badge-partner {
-      background: rgba(56, 189, 248, 0.15);
-      border: 1px solid rgba(56, 189, 248, 0.35);
-      color: #38bdf8;
-    }
-
-    .card-title-group h3 {
-      font-size: 18px;
-      font-weight: 800;
-      color: #ffffff;
-      line-height: 1.2;
-    }
-
-    .card-tag {
-      display: inline-block;
-      font-size: 10px;
-      font-weight: 800;
-      padding: 2px 8px;
-      border-radius: 6px;
-      margin-top: 3px;
-      letter-spacing: 0.5px;
-    }
-
-    .tag-seller {
-      background: rgba(16, 185, 129, 0.2);
-      color: #34d399;
-      border: 1px solid rgba(16, 185, 129, 0.3);
-    }
-
-    .tag-partner {
-      background: rgba(56, 189, 248, 0.2);
-      color: #38bdf8;
-      border: 1px solid rgba(56, 189, 248, 0.3);
-    }
-
-    .card-desc {
-      font-size: 12px;
-      color: var(--text-muted);
-      line-height: 1.5;
-      margin-bottom: 16px;
-    }
-
-    /* Features List */
-    .features-list {
-      list-style: none;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      margin-bottom: 20px;
-    }
-
-    .features-list li {
-      font-size: 11.5px;
-      color: #cbd5e1;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .feature-check {
-      color: var(--primary);
-      font-weight: 900;
-      font-size: 13px;
-    }
-
-    .partner-check {
-      color: var(--partner-accent);
-    }
-
-    /* Spec Pill */
-    .spec-pill {
-      background: rgba(255, 255, 255, 0.04);
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      border-radius: 8px;
-      padding: 6px 10px;
-      font-size: 11px;
-      color: var(--text-muted);
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 14px;
-      font-family: monospace;
-    }
-
-    .spec-pill span:last-child {
-      color: #ffffff;
-      font-weight: 700;
-    }
-
-    /* Download Buttons */
-    .dl-btn {
-      width: 100%;
-      height: 48px;
-      border-radius: 12px;
-      font-size: 14px;
-      font-weight: 800;
-      color: #ffffff;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
+      gap: 14px;
+      padding: 14px 16px;
+      border-radius: 14px;
       text-decoration: none;
+      color: #ffffff;
       cursor: pointer;
-      border: none;
-      outline: none;
+      border: 1px solid var(--border);
+      background: var(--card-inner);
       transition: all 0.2s ease;
       position: relative;
       overflow: hidden;
     }
 
-    .dl-btn-seller {
-      background: linear-gradient(135deg, var(--primary) 0%, var(--primary-hover) 100%);
-      box-shadow: 0 4px 18px rgba(16, 185, 129, 0.35);
+    .app-btn:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.5);
     }
 
-    .dl-btn-seller:hover {
-      box-shadow: 0 6px 24px rgba(16, 185, 129, 0.5);
-      transform: translateY(-1px);
-    }
-
-    .dl-btn-partner {
-      background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);
-      box-shadow: 0 4px 18px rgba(2, 132, 199, 0.35);
-    }
-
-    .dl-btn-partner:hover {
-      box-shadow: 0 6px 24px rgba(2, 132, 199, 0.5);
-      transform: translateY(-1px);
-    }
-
-    .dl-btn:active {
+    .app-btn:active {
       transform: scale(0.98);
     }
 
-    /* Secondary Portal Link */
-    .portal-link {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 6px;
-      font-size: 11px;
-      color: var(--text-muted);
-      text-decoration: none;
-      margin-top: 10px;
-      transition: color 0.2s;
+    /* Seller Button Theme */
+    .btn-seller {
+      border-color: rgba(16, 185, 129, 0.35);
+    }
+    .btn-seller:hover {
+      border-color: var(--primary);
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.15) 0%, rgba(8, 13, 26, 0.95) 100%);
+      box-shadow: 0 8px 24px rgba(16, 185, 129, 0.25);
     }
 
-    .portal-link:hover {
-      color: #ffffff;
-      text-decoration: underline;
+    /* Partner Button Theme */
+    .btn-partner {
+      border-color: rgba(2, 132, 199, 0.35);
+    }
+    .btn-partner:hover {
+      border-color: var(--partner);
+      background: linear-gradient(135deg, rgba(2, 132, 199, 0.15) 0%, rgba(8, 13, 26, 0.95) 100%);
+      box-shadow: 0 8px 24px rgba(2, 132, 199, 0.25);
     }
 
-    /* Step-by-Step Installation Box */
-    .guide-box {
-      background: rgba(16, 185, 129, 0.05);
-      border: 1px solid rgba(16, 185, 129, 0.2);
-      border-radius: 14px;
-      padding: 16px 18px;
-      margin-top: 8px;
+    .app-thumb {
+      width: 48px;
+      height: 48px;
+      border-radius: 12px;
+      object-fit: cover;
+      flex-shrink: 0;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      background: #020617;
     }
 
-    .guide-title {
-      font-size: 13px;
-      font-weight: 800;
-      color: #34d399;
-      margin-bottom: 10px;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-
-    .steps-container {
+    .app-info {
+      flex: 1;
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 2px;
+      text-align: left;
     }
 
-    .guide-step {
-      display: flex;
-      align-items: flex-start;
-      gap: 10px;
-      font-size: 11.5px;
-      color: #cbd5e1;
-      line-height: 1.4;
+    .app-label {
+      font-size: 15px;
+      font-weight: 800;
+      color: #ffffff;
+      letter-spacing: -0.2px;
     }
 
-    .step-circle {
-      width: 20px;
-      height: 20px;
-      background: var(--primary);
-      color: #030712;
-      border-radius: 50%;
+    .app-meta {
       font-size: 11px;
-      font-weight: 900;
+      color: var(--text-muted);
+      font-weight: 500;
+    }
+
+    .dl-arrow-icon {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.08);
       display: flex;
       align-items: center;
       justify-content: center;
+      font-size: 14px;
       flex-shrink: 0;
-      margin-top: 1px;
+      transition: background 0.2s, transform 0.2s;
     }
 
-    /* Security & Verification Banner */
-    .trust-footer {
+    .btn-seller:hover .dl-arrow-icon {
+      background: var(--primary);
+      color: #030712;
+      transform: translateY(1px);
+    }
+
+    .btn-partner:hover .dl-arrow-icon {
+      background: var(--partner);
+      color: #ffffff;
+      transform: translateY(1px);
+    }
+
+    /* Divider */
+    .divider {
+      height: 1px;
+      background: rgba(255, 255, 255, 0.08);
+      margin: 4px 0;
+    }
+
+    /* Telegram Support Button */
+    .tg-btn {
+      width: 100%;
+      height: 46px;
+      background: linear-gradient(135deg, #0088cc 0%, #0077b5 100%);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 12px;
       display: flex;
-      justify-content: space-between;
       align-items: center;
-      flex-wrap: wrap;
-      gap: 12px;
-      padding-top: 20px;
-      border-top: 1px solid var(--border);
-      margin-top: 20px;
-      font-size: 11px;
-      color: var(--text-muted);
-    }
-
-    .trust-badge {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      color: #94a3b8;
-    }
-
-    .trust-badge span.check {
-      color: #10b981;
+      justify-content: center;
+      gap: 9px;
+      color: #ffffff;
+      font-size: 14px;
       font-weight: 800;
-    }
-
-    .support-links {
-      display: flex;
-      gap: 14px;
-    }
-
-    .support-links a {
-      color: #34d399;
       text-decoration: none;
-      font-weight: 600;
+      cursor: pointer;
+      box-shadow: 0 4px 16px rgba(0, 136, 204, 0.35);
+      transition: all 0.2s ease;
+    }
+
+    .tg-btn:hover {
+      box-shadow: 0 6px 22px rgba(0, 136, 204, 0.5);
+      transform: translateY(-1px);
+      filter: brightness(1.05);
+    }
+
+    .tg-btn:active {
+      transform: scale(0.98);
+    }
+
+    .tg-icon {
+      width: 20px;
+      height: 20px;
+      fill: currentColor;
+    }
+
+    /* Security Note */
+    .foot-note {
+      font-size: 10.5px;
+      color: var(--text-muted);
+      text-align: center;
+      margin-top: 2px;
       display: flex;
       align-items: center;
-      gap: 4px;
+      justify-content: center;
+      gap: 5px;
     }
 
-    .support-links a:hover {
-      text-decoration: underline;
+    .foot-note span.verified {
+      color: var(--primary);
+      font-weight: 700;
     }
   </style>
 </head>
 <body>
 
-  <div class="container">
+  <div class="main-card">
 
-    <div class="hub-card">
+    <!-- Header Area -->
+    <div class="header-area">
+      <img src="/assets/777logo.png" alt="777 Logo" class="header-logo" onerror="this.onerror=null;this.src='/777logo.png';">
+      <h1 class="app-title">777 Gateway</h1>
+      <p class="app-sub">Official Applications Download</p>
+    </div>
 
-      <!-- Header -->
-      <div class="header-area">
-        <div class="brand-logo-wrap">
-          <img src="/assets/777logo.png" alt="777 USDT Gateway India" class="hub-logo" onerror="this.onerror=null;this.src='/777logo.png';">
+    <!-- App Download Buttons -->
+    <div class="buttons-group">
+
+      <!-- 1. Download Seller App -->
+      <a href="/download/seller-app.apk" download="777_Seller_App.apk" class="app-btn btn-seller" onclick="onDlClick(this, 'Seller App')">
+        <img src="/assets/777logo.png" alt="Seller App" class="app-thumb" onerror="this.onerror=null;this.src='/777logo.png';">
+        <div class="app-info">
+          <span class="app-label">Download Seller App</span>
+          <span class="app-meta">Merchant Trading • 28.1 MB APK</span>
         </div>
-        <h1 class="app-title">777 USDT Gateway India</h1>
-        <p class="app-subtitle">Official Applications Download Hub • आधिकारिक ऍप्लिकेशन डाउनलोड केंद्र</p>
+        <div class="dl-arrow-icon">⬇</div>
+      </a>
 
-        <!-- Live Exchange Rate -->
-        <div class="rate-pill">
-          <div class="live-dot"></div>
-          <span>LIVE USDT RATE:</span>
-          <span id="liveRateDisplay" style="color: #ffffff; font-weight: 800;">₹93.50</span>
+      <!-- 2. Download Partner App -->
+      <a href="/download/partner-app.apk" download="777_Partner_App.apk" class="app-btn btn-partner" onclick="onDlClick(this, 'Partner App')">
+        <img src="/assets/partner_logo.jpeg" alt="Partner App" class="app-thumb" onerror="this.onerror=null;this.src='/partner_logo.jpeg';">
+        <div class="app-info">
+          <span class="app-label">Download Partner App</span>
+          <span class="app-meta">Agent Network • 22.8 MB APK</span>
         </div>
-      </div>
+        <div class="dl-arrow-icon">⬇</div>
+      </a>
 
-      <!-- Apps Grid -->
-      <div class="apps-grid">
+    </div>
 
-        <!-- 1. 777 Seller App -->
-        <div class="app-card card-seller">
-          <div>
-            <div class="card-head">
-              <div class="app-icon-badge badge-seller">📲</div>
-              <div class="card-title-group">
-                <h3>777 Seller App</h3>
-                <span class="card-tag tag-seller">v2.4.0 • OFFICIAL RELEASE</span>
-              </div>
-            </div>
+    <div class="divider"></div>
 
-            <p class="card-desc">
-              Dedicated mobile application for USDT sellers and merchants. Lock live rates, verify deposits, track INR payouts, and get instant sound notifications.
-            </p>
+    <!-- Telegram Support Button (Admin Synced) -->
+    <a id="telegramSupportBtn" href="https://t.me/G_777_bot" target="_blank" rel="noopener" class="tg-btn">
+      <svg class="tg-icon" viewBox="0 0 24 24">
+        <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.64 6.8c-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.22-1.59.15-.15 2.71-2.48 2.76-2.69a.2.2 0 00-.05-.18c-.06-.05-.14-.03-.21-.02-.09.02-1.49.95-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.75-.55 2.92-1.27 4.86-2.11 5.83-2.51 2.78-1.16 3.35-1.36 3.73-1.36.08 0 .27.02.39.12.1.08.13.19.14.27-.01.06.01.24 0 .38z"/>
+      </svg>
+      <span>Connect to Telegram</span>
+    </a>
 
-            <ul class="features-list">
-              <li><span class="feature-check">✓</span> <span>Instant USDT rate lock & deposit tracking</span></li>
-              <li><span class="feature-check">✓</span> <span>Automatic IMPS / RTGS / UPI & Hawala payout</span></li>
-              <li><span class="feature-check">✓</span> <span>Real-time sound & vibration notification alerts</span></li>
-              <li><span class="feature-check">✓</span> <span>Bank-grade 256-bit encryption & secure wallet cache</span></li>
-            </ul>
-
-            <div class="spec-pill">
-              <span>Android 8.0+ • arm64-v8a</span>
-              <span>28.1 MB</span>
-            </div>
-          </div>
-
-          <div>
-            <a id="sellerDlBtn" href="/download/seller-app.apk" download="777_Seller_App.apk" class="dl-btn dl-btn-seller" onclick="handleDownload(this, '777_Seller_App.apk')">
-              <span>📲 Download 777 Seller APK</span>
-            </a>
-            <a href="https://sellerregistration777.vercel.app/" class="portal-link" target="_blank" rel="noopener">
-              <span>Merchant Onboarding & Web Portal ↗</span>
-            </a>
-          </div>
-        </div>
-
-        <!-- 2. 777 Partner App -->
-        <div class="app-card card-partner">
-          <div>
-            <div class="card-head">
-              <div class="app-icon-badge badge-partner">🤝</div>
-              <div class="card-title-group">
-                <h3>777 Partner App</h3>
-                <span class="card-tag tag-partner">v2.1.0 • AGENT PORTAL</span>
-              </div>
-            </div>
-
-            <p class="card-desc">
-              Partner & agent management application. Onboard sellers, monitor network volume in real time, track commissions, and request automated settlements.
-            </p>
-
-            <ul class="features-list">
-              <li><span class="feature-check partner-check">✓</span> <span>Real-time merchant volume & commission tracking</span></li>
-              <li><span class="feature-check partner-check">✓</span> <span>Instant referral code generation & onboarding</span></li>
-              <li><span class="feature-check partner-check">✓</span> <span>Tier-based commission rate & instant wallet balance</span></li>
-              <li><span class="feature-check partner-check">✓</span> <span>Detailed settlement history & digital receipts</span></li>
-            </ul>
-
-            <div class="spec-pill">
-              <span>Android 8.0+ • arm64-v8a</span>
-              <span>22.8 MB</span>
-            </div>
-          </div>
-
-          <div>
-            <a id="partnerDlBtn" href="/download/partner-app.apk" download="777_Partner_App.apk" class="dl-btn dl-btn-partner" onclick="handleDownload(this, '777_Partner_App.apk')">
-              <span>🤝 Download 777 Partner APK</span>
-            </a>
-            <a href="https://sellerregistration777.vercel.app/partner-onboard" class="portal-link" target="_blank" rel="noopener">
-              <span>Partner Agent Registration ↗</span>
-            </a>
-          </div>
-        </div>
-
-      </div>
-
-      <!-- Installation Guide (Play Protect Help) -->
-      <div class="guide-box">
-        <div class="guide-title">
-          <span>🛡️ Easy Android Installation Guide (3 Simple Steps)</span>
-        </div>
-        <div class="steps-container">
-          <div class="guide-step">
-            <span class="step-circle">1</span>
-            <span>Tap the green or blue download button above to download the official release APK file directly to your phone.</span>
-          </div>
-          <div class="guide-step">
-            <span class="step-circle">2</span>
-            <span>Open the downloaded file. If Android or Play Protect displays <i>"App scan recommended"</i> or <i>"File might be harmful"</i>, tap <b>"Install anyway"</b> (or <b>"Install without scanning"</b>) to proceed safely.</span>
-          </div>
-          <div class="guide-step">
-            <span class="step-circle">3</span>
-            <span>Launch the app, grant notification permissions when prompted, and log in with your credentials to start trading.</span>
-          </div>
-        </div>
-      </div>
-
-      <!-- Footer Trust & Support -->
-      <div class="trust-footer">
-        <div class="trust-badge">
-          <span class="check">✓</span>
-          <span>Verified Release Signature: <b>CN=777 UGI Gateway (release.jks)</b></span>
-        </div>
-        <div class="support-links">
-          <a href="https://t.me/G_777_hawala_desk" target="_blank" rel="noopener">💬 Telegram Desk</a>
-          <a href="https://wa.me/919876543210" target="_blank" rel="noopener">📱 WhatsApp Desk</a>
-        </div>
-      </div>
-
+    <div class="foot-note">
+      <span class="verified">✓</span>
+      <span>Official Release • Verified Keystore Signed</span>
     </div>
 
   </div>
 
   <script>
-    // Live rate polling from production API
-    async function fetchLiveRate() {
+    // Dynamically sync Telegram link from Admin settings
+    async function syncTelegramFromAdmin() {
       try {
         const cacheBuster = Date.now();
         const res = await fetch(`https://backend777.vercel.app/api/public/settings?_t=${cacheBuster}`, {
@@ -616,23 +326,29 @@
         });
         if (res.ok) {
           const data = await res.json();
-          if (data && data.exchangeRate) {
-            document.getElementById('liveRateDisplay').textContent = `₹${parseFloat(data.exchangeRate).toFixed(2)}`;
+          if (data) {
+            let tgLink = data.supportTelegramSeller || data.telegramLink;
+            if (!tgLink && data.hawalaTelegramHandle) {
+              const handle = data.hawalaTelegramHandle.trim().replace(/^@/, '');
+              tgLink = handle.startsWith('http') ? handle : `https://t.me/${handle}`;
+            }
+            if (tgLink) {
+              const btn = document.getElementById('telegramSupportBtn');
+              if (btn) btn.href = tgLink;
+            }
           }
         }
       } catch (_) {}
     }
 
-    fetchLiveRate();
-    setInterval(fetchLiveRate, 3000);
+    syncTelegramFromAdmin();
 
-    // Download feedback animation
-    function handleDownload(btn, fileName) {
-      const originalText = btn.innerHTML;
-      btn.innerHTML = `<span>⏳ Downloading ${fileName}...</span>`;
+    function onDlClick(elem, appName) {
+      const orig = elem.querySelector('.app-label').textContent;
+      elem.querySelector('.app-label').textContent = `Downloading ${appName}...`;
       setTimeout(() => {
-        btn.innerHTML = originalText;
-      }, 4000);
+        elem.querySelector('.app-label').textContent = orig;
+      }, 3000);
     }
   </script>
 
