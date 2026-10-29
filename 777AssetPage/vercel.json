@@ -1,0 +1,40 @@
+{
+  "cleanUrls": true,
+  "headers": [
+    {
+      "source": "/download/(.*)",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/vnd.android.package-archive"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0"
+        },
+        {
+          "key": "Access-Control-Allow-Origin",
+          "value": "*"
+        }
+      ]
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/download/seller-app",
+      "destination": "/download/seller-app.apk"
+    },
+    {
+      "source": "/download/partner-app",
+      "destination": "/download/partner-app.apk"
+    },
+    {
+      "source": "/seller",
+      "destination": "/download/seller-app.apk"
+    },
+    {
+      "source": "/partner",
+      "destination": "/download/partner-app.apk"
+    }
+  ]
+}

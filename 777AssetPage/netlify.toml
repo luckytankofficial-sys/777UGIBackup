@@ -1,0 +1,16 @@
+[[headers]]
+  for = "/download/*"
+  [headers.values]
+    Content-Type = "application/vnd.android.package-archive"
+    Cache-Control = "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0"
+    Access-Control-Allow-Origin = "*"
+
+[[redirects]]
+  from = "/download/seller-app"
+  to = "/download/seller-app.apk"
+  status = 200
+
+[[redirects]]
+  from = "/download/partner-app"
+  to = "/download/partner-app.apk"
+  status = 200
