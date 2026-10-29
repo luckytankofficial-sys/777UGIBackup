@@ -34,7 +34,11 @@ import {
   Database,
   Sun,
   Moon,
-  CheckSquare
+  CheckSquare,
+  Store,
+  ArrowUpDown,
+  CreditCard,
+  Building2
 } from 'lucide-react';
 
 export default function App() {
@@ -132,6 +136,13 @@ export default function App() {
   const [trc20File, setTrc20File] = useState(null);
   const [bep20File, setBep20File] = useState(null);
   const [solFile, setSolFile] = useState(null);
+
+  // Onboarded Merchants Tab State
+  const [merchantSearchQuery, setMerchantSearchQuery] = useState('');
+  const [merchantSortBy, setMerchantSortBy] = useState('date_desc');
+  const [merchantAgentFilter, setMerchantAgentFilter] = useState('all');
+  const [merchantBankFilter, setMerchantBankFilter] = useState('all');
+  const [selectedMerchantForTrades, setSelectedMerchantForTrades] = useState(null);
 
   // Detail Modals State
   const [selectedAgentDetail, setSelectedAgentDetail] = useState(null);
@@ -819,6 +830,166 @@ export default function App() {
             }, 300);
           };
         </script>
+      </body>
+      </html>
+    `;
+
+    printWindow.document.open();
+    printWindow.document.write(htmlContent);
+    printWindow.document.close();
+  };
+
+  // Generate Tabular PDF Statement for Onboarded Merchants Network
+  const handleGenerateMerchantsPdf = (customMerchantsList = null) => {
+    const listToExport = customMerchantsList || users.filter(u => u.role === 'seller' && !isSampleUser(u));
+    if (!listToExport || listToExport.length === 0) {
+      alert('No merchant records available to generate statement.');
+      return;
+    }
+
+    const printWindow = window.open('', '_blank');
+    if (!printWindow) {
+      alert('Pop-up blocked. Please allow pop-ups for this site to view the PDF statement.');
+      return;
+    }
+
+    const totalMerchantsCount = listToExport.length;
+    let totalUsdtVolume = 0;
+    let totalTxCount = 0;
+
+    const tableRows = listToExport.map((m, index) => {
+      const sellerId = String(m.id || m._id || m.sellerId);
+      const sellerDeposits = m.deposits || deposits.filter(d => 
+        !isSampleDeposit(d) && (
+          String(d.userId || d.user_id) === sellerId ||
+          (d.userEmail && m.email && d.userEmail.toLowerCase() === m.email.toLowerCase()) ||
+          (d.sellerEmail && m.email && d.sellerEmail.toLowerCase() === m.email.toLowerCase())
+        )
+      );
+
+      const approvedTxs = sellerDeposits.filter(d => ['approved', 'verified', 'confirmed', 'paid'].includes((d.status || '').toLowerCase()));
+      const volUsdt = approvedTxs.reduce((sum, d) => sum + (parseFloat(d.amountUsdt || d.amount_usdt) || 0), 0);
+      const volInr = volUsdt * (parseFloat(exchangeRate) || 92.5);
+      totalUsdtVolume += volUsdt;
+      totalTxCount += sellerDeposits.length;
+
+      const matchedAgent = m.matchedAgent || agents.find(a => 
+        String(a.id || a._id) === String(m.referredByAgentId || m.referred_by_agent_id) ||
+        (a.referralCode && m.referralCode && a.referralCode.toUpperCase() === m.referralCode.toUpperCase())
+      );
+
+      const txWithBank = sellerDeposits.find(d => d.sellerBank?.accountNumber || d.payout?.bankDetails?.accountNumber || d.sellerBank?.upiId || d.payout?.bankDetails?.upiId);
+      const bank = m.resolvedBank || m.bankDetails || txWithBank?.sellerBank || txWithBank?.payout?.bankDetails || {};
+
+      let formattedDate = 'N/A';
+      try {
+        formattedDate = m.createdAt ? new Date(m.createdAt).toLocaleDateString('en-IN', { dateStyle: 'medium' }) : 'N/A';
+      } catch (_) {}
+
+      const bankDisplay = bank.accountNumber 
+        ? `${bank.bankName || 'Bank'}: ${bank.accountNumber} (${bank.ifscCode || ''})`
+        : (bank.upiId ? `UPI: ${bank.upiId}` : 'No Bank Added');
+
+      const partnerDisplay = matchedAgent 
+        ? `<strong>${matchedAgent.name}</strong> <span style="color: #7c3aed; font-family: monospace;">(${matchedAgent.referralCode || 'AGENT'})</span>`
+        : '<span style="color: #64748b; font-style: italic;">Direct Organic Signup</span>';
+
+      return `
+        <tr style="background: ${index % 2 === 0 ? '#ffffff' : '#f8fafc'};">
+          <td style="padding: 7px 8px; border-bottom: 1px solid #e2e8f0; text-align: center; font-weight: 700; color: #64748b;">${m.seqIndex || (index + 1)}</td>
+          <td style="padding: 7px 8px; border-bottom: 1px solid #e2e8f0;">
+            <div style="font-weight: 700; color: #0f172a;">${m.name || 'Merchant'}</div>
+            <div style="font-size: 8.5px; color: #64748b;">${m.email || ''} ${m.phone ? `• ${m.phone}` : ''}</div>
+          </td>
+          <td style="padding: 7px 8px; border-bottom: 1px solid #e2e8f0; font-size: 8.5px; white-space: nowrap;">${formattedDate}</td>
+          <td style="padding: 7px 8px; border-bottom: 1px solid #e2e8f0; font-size: 8.5px;">${partnerDisplay}</td>
+          <td style="padding: 7px 8px; border-bottom: 1px solid #e2e8f0; text-align: right; font-weight: 800; color: #0284c7; font-family: monospace;">
+            $${volUsdt.toFixed(2)} USDT
+            <div style="font-size: 8px; font-weight: 600; color: #64748b;">₹${volInr.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</div>
+          </td>
+          <td style="padding: 7px 8px; border-bottom: 1px solid #e2e8f0; text-align: center; font-weight: 700; font-family: monospace;">
+            ${sellerDeposits.length} Trades
+            <div style="font-size: 7.5px; color: #10b981;">(${approvedTxs.length} Settled)</div>
+          </td>
+          <td style="padding: 7px 8px; border-bottom: 1px solid #e2e8f0; font-size: 8.5px; color: #334155; font-family: monospace;">
+            ${bankDisplay}
+          </td>
+        </tr>
+      `;
+    }).join('');
+
+    const generatedDate = new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+
+    const htmlContent = `
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <title>777 OTC - Onboarded Merchants Network Statement</title>
+        <style>
+          @page { size: A4 landscape; margin: 12mm 15mm; }
+          body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; margin: 0; color: #0f172a; font-size: 9px; }
+          .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #0284c7; padding-bottom: 10px; margin-bottom: 12px; }
+          .brand-title { font-size: 18px; font-weight: 900; color: #0284c7; letter-spacing: -0.5px; }
+          .metrics-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 12px; }
+          .metric-cell { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 8px 10px; }
+          .metric-label { font-size: 8px; font-weight: 700; color: #64748b; text-transform: uppercase; margin-bottom: 2px; }
+          .metric-value { font-size: 13px; font-weight: 800; color: #0f172a; font-family: monospace; }
+          table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+          th { background: #f1f5f9; padding: 7px 8px; font-size: 8px; font-weight: 800; text-transform: uppercase; border-bottom: 2px solid #cbd5e1; text-align: left; }
+          .footer { margin-top: 15px; font-size: 8px; color: #94a3b8; display: flex; justify-content: space-between; border-top: 1px solid #e2e8f0; padding-top: 8px; }
+          .btn-print { background: #0284c7; color: white; border: none; padding: 6px 14px; border-radius: 6px; font-weight: 700; cursor: pointer; }
+          @media print { .btn-print { display: none; } }
+        </style>
+      </head>
+      <body>
+        <div class="header">
+          <div>
+            <div class="brand-title">777 OTC GATEWAY — ONBOARDED MERCHANTS DIRECTORY</div>
+            <div style="color: #64748b; font-size: 9px; margin-top: 2px;">Official Merchant & Seller Audit Dossier • Generated: ${generatedDate}</div>
+          </div>
+          <div><button class="btn-print" onclick="window.print()">Print / Save PDF</button></div>
+        </div>
+
+        <div class="metrics-grid">
+          <div class="metric-cell">
+            <div class="metric-label">Registered Merchants</div>
+            <div class="metric-value">${totalMerchantsCount} Merchants</div>
+          </div>
+          <div class="metric-cell">
+            <div class="metric-label">Total Volume (USDT)</div>
+            <div class="metric-value" style="color: #0284c7;">$${totalUsdtVolume.toFixed(2)} USDT</div>
+          </div>
+          <div class="metric-cell">
+            <div class="metric-label">Total INR Equivalent</div>
+            <div class="metric-value" style="color: #10b981;">₹${(totalUsdtVolume * (parseFloat(exchangeRate) || 92.5)).toLocaleString('en-IN', { maximumFractionDigits: 0 })}</div>
+          </div>
+          <div class="metric-cell">
+            <div class="metric-label">Total Transactions</div>
+            <div class="metric-value">${totalTxCount} Deposits</div>
+          </div>
+        </div>
+
+        <table>
+          <thead>
+            <tr>
+              <th style="width: 30px; text-align: center;">#</th>
+              <th>Merchant / Seller Name</th>
+              <th style="width: 80px;">Joined</th>
+              <th>Referred By Partner</th>
+              <th style="text-align: right; width: 110px;">Total Volume</th>
+              <th style="text-align: center; width: 85px;">Activity</th>
+              <th>Payout Bank / UPI</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${tableRows}
+          </tbody>
+        </table>
+
+        <div class="footer">
+          <div>777 OTC Master Node • Cryptographic Merchant Directory</div>
+          <div>Confidential • Authorized Super Admin Only</div>
+        </div>
       </body>
       </html>
     `;
@@ -1913,6 +2084,26 @@ export default function App() {
             </li>
 
             <li className="menu-item">
+              <button className={`menu-button ${activeTab === 'merchants' ? 'active' : ''}`} onClick={() => setActiveTab('merchants')}>
+                <span className="menu-icon"><Store size={18} /></span> Onboarded Merchants
+                {cleanSellersCount > 0 && (
+                  <span style={{
+                    marginLeft: 'auto',
+                    background: 'rgba(6, 182, 212, 0.15)',
+                    color: 'var(--accent-cyan)',
+                    padding: '0.12rem 0.5rem',
+                    borderRadius: '99px',
+                    fontSize: '0.7rem',
+                    fontWeight: '800',
+                    border: '1px solid rgba(6, 182, 212, 0.3)'
+                  }}>
+                    {cleanSellersCount}
+                  </span>
+                )}
+              </button>
+            </li>
+
+            <li className="menu-item">
               <button className={`menu-button ${activeTab === 'agents' ? 'active' : ''}`} onClick={() => setActiveTab('agents')}>
                 <span className="menu-icon"><Users size={18} /></span> Referral Agents
               </button>
@@ -1973,6 +2164,7 @@ export default function App() {
             <h2 className="page-title">
               {activeTab === 'dashboard' && 'Dashboard Overview'}
               {activeTab === 'deposits' && 'USDT Deposits Queue'}
+              {activeTab === 'merchants' && 'Onboarded Merchants Directory'}
               {activeTab === 'agents' && 'Referral Partner Agents'}
               {activeTab === 'rates' && 'Live OTC Rate Adjustments'}
               {activeTab === 'settings' && 'System Configuration'}
@@ -1981,6 +2173,7 @@ export default function App() {
             <p className="page-subtitle">
               {activeTab === 'dashboard' && 'Real-time volume, pending queues, and liquidity parameters'}
               {activeTab === 'deposits' && 'Verify incoming transactions & trigger bank settlements'}
+              {activeTab === 'merchants' && 'Verified USDT sellers, trading turnover, bank accounts, and referring agents'}
               {activeTab === 'agents' && 'Manage referral partners, commission cuts, and merchants'}
               {activeTab === 'rates' && 'Lock live USDT to INR exchange buy rates across all networks'}
               {activeTab === 'settings' && 'Multi-chain deposit vaults, Telegram support, and routing'}
@@ -2651,6 +2844,636 @@ export default function App() {
                           <td colSpan="6" style={{ textAlign: 'center', color: 'var(--text-dimmed)', padding: '3rem' }}>
                             <Coins size={36} style={{ margin: '0 auto 0.75rem', opacity: 0.3, display: 'block' }} />
                             {depositSearchQuery || depositFilter !== 'all' ? 'No deposit transactions match the selected filter.' : 'No deposit transactions logged yet.'}
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
+
+
+        {/* Tab Page: Onboarded Merchants Directory */}
+        {activeTab === 'merchants' && (() => {
+          // Filter out sample/test accounts to display strictly 100% verified real merchants
+          const sellers = users.filter(u => u.role === 'seller' && !isSampleUser(u));
+
+          // Enrich each merchant with trading volume, activity, partner, and bank details
+          const enrichedMerchants = sellers.map((seller, idx) => {
+            const sellerId = String(seller.id || seller._id);
+            const sellerDeposits = deposits.filter(d => 
+              !isSampleDeposit(d) && (
+                String(d.userId || d.user_id) === sellerId ||
+                (d.userEmail && seller.email && d.userEmail.toLowerCase() === seller.email.toLowerCase()) ||
+                (d.sellerEmail && seller.email && d.sellerEmail.toLowerCase() === seller.email.toLowerCase())
+              )
+            );
+
+            const approvedTxs = sellerDeposits.filter(d => ['approved', 'verified', 'confirmed', 'paid'].includes((d.status || '').toLowerCase()));
+            const pendingTxs = sellerDeposits.filter(d => (d.status || '').toLowerCase() === 'pending');
+            const rejectedTxs = sellerDeposits.filter(d => (d.status || '').toLowerCase() === 'rejected');
+
+            const approvedVolumeUsdt = approvedTxs.reduce((sum, d) => sum + (parseFloat(d.amountUsdt || d.amount_usdt) || 0), 0);
+            const totalSubmittedVolumeUsdt = sellerDeposits.filter(d => (d.status || '').toLowerCase() !== 'rejected').reduce((sum, d) => sum + (parseFloat(d.amountUsdt || d.amount_usdt) || 0), 0);
+            const volumeUsdt = approvedVolumeUsdt > 0 ? approvedVolumeUsdt : totalSubmittedVolumeUsdt;
+            const volumeInr = volumeUsdt * (parseFloat(exchangeRate) || 92.5);
+
+            // Match referring partner agent
+            const matchedAgent = agents.find(a => 
+              String(a.id || a._id) === String(seller.referredByAgentId || seller.referred_by_agent_id) ||
+              (a.referralCode && seller.referralCode && a.referralCode.toUpperCase() === seller.referralCode.toUpperCase())
+            );
+
+            // Resolve bank details
+            const txWithBank = sellerDeposits.find(d => d.sellerBank?.accountNumber || d.payout?.bankDetails?.accountNumber || d.sellerBank?.upiId || d.payout?.bankDetails?.upiId);
+            const resolvedBank = (seller.bankDetails && (seller.bankDetails.accountNumber || seller.bankDetails.upiId))
+              ? seller.bankDetails
+              : (txWithBank?.sellerBank || txWithBank?.payout?.bankDetails || {});
+
+            const hasBank = !!(resolvedBank && (resolvedBank.accountNumber || resolvedBank.upiId || resolvedBank.bankName));
+
+            return {
+              ...seller,
+              sellerId,
+              seqIndex: idx + 1,
+              deposits: sellerDeposits,
+              approvedTxs,
+              pendingTxs,
+              rejectedTxs,
+              txCount: sellerDeposits.length,
+              volumeUsdt,
+              approvedVolumeUsdt,
+              volumeInr,
+              matchedAgent,
+              partnerName: matchedAgent?.name || (seller.referredByAgentId ? 'Partner Agent' : null),
+              partnerCode: matchedAgent?.referralCode || (seller.referredByAgentId ? `REF-${String(seller.referredByAgentId).slice(-4)}` : null),
+              resolvedBank,
+              hasBank
+            };
+          });
+
+          // Overall Global Summary Stats for Merchants
+          const totalMerchantsCount = enrichedMerchants.length;
+          const totalOverallUsdtVolume = enrichedMerchants.reduce((sum, m) => sum + m.volumeUsdt, 0);
+          const totalOverallInrVolume = totalOverallUsdtVolume * (parseFloat(exchangeRate) || 92.5);
+          const totalWithBankCount = enrichedMerchants.filter(m => m.hasBank).length;
+          const totalReferredCount = enrichedMerchants.filter(m => m.matchedAgent || m.referredByAgentId).length;
+
+          // Search & Filter Pipeline
+          const filteredMerchants = enrichedMerchants.filter(m => {
+            // Filter by Referring Partner Agent
+            if (merchantAgentFilter === 'direct') {
+              if (m.matchedAgent || m.referredByAgentId) return false;
+            } else if (merchantAgentFilter !== 'all') {
+              const matchesAgent = m.matchedAgent && (String(m.matchedAgent.id || m.matchedAgent._id) === String(merchantAgentFilter));
+              const matchesAgentRef = String(m.referredByAgentId || m.referred_by_agent_id) === String(merchantAgentFilter);
+              if (!matchesAgent && !matchesAgentRef) return false;
+            }
+
+            // Filter by Bank Setup
+            if (merchantBankFilter === 'has_bank' && !m.hasBank) return false;
+            if (merchantBankFilter === 'no_bank' && m.hasBank) return false;
+
+            // Search query (Supports sequence #, name, email, phone, partner code, bank details)
+            if (merchantSearchQuery.trim()) {
+              const q = merchantSearchQuery.trim().toLowerCase();
+              const seqMatch = `#${m.seqIndex}`.toLowerCase() === q || String(m.seqIndex) === q;
+              const nameMatch = (m.name || '').toLowerCase().includes(q);
+              const emailMatch = (m.email || '').toLowerCase().includes(q);
+              const phoneMatch = (m.phone || '').toLowerCase().includes(q);
+              const partnerMatch = (m.partnerName || '').toLowerCase().includes(q) || (m.partnerCode || '').toLowerCase().includes(q);
+              const bankMatch = (m.resolvedBank?.accountNumber || '').toLowerCase().includes(q) || 
+                                (m.resolvedBank?.upiId || '').toLowerCase().includes(q) || 
+                                (m.resolvedBank?.bankName || '').toLowerCase().includes(q);
+              return seqMatch || nameMatch || emailMatch || phoneMatch || partnerMatch || bankMatch;
+            }
+
+            return true;
+          });
+
+          // Sorting Pipeline (Volume High/Low, Date Newest/Oldest, Trades Count, Name A-Z)
+          filteredMerchants.sort((a, b) => {
+            if (merchantSortBy === 'volume_desc') {
+              return b.volumeUsdt - a.volumeUsdt;
+            }
+            if (merchantSortBy === 'volume_asc') {
+              return a.volumeUsdt - b.volumeUsdt;
+            }
+            if (merchantSortBy === 'tx_desc') {
+              return b.txCount - a.txCount;
+            }
+            if (merchantSortBy === 'name_asc') {
+              return (a.name || '').localeCompare(b.name || '');
+            }
+            if (merchantSortBy === 'name_desc') {
+              return (b.name || '').localeCompare(a.name || '');
+            }
+            if (merchantSortBy === 'date_asc') {
+              return new Date(a.createdAt || 0) - new Date(b.createdAt || 0);
+            }
+            // Default: date_desc (Newest First)
+            return new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
+          });
+
+          return (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+              {/* Top KPI Metrics Cards for Merchants */}
+              <div className="metrics-grid">
+                <div className="metric-card">
+                  <div>
+                    <p className="metric-label">Total Onboarded Merchants</p>
+                    <h3 className="metric-value">
+                      {totalMerchantsCount}{' '}
+                      <span style={{ fontSize: '0.85rem', color: 'var(--accent-cyan)', fontWeight: 600 }}>Sellers</span>
+                    </h3>
+                    <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.35rem' }}>
+                      Registered on 777 USDT Gateway
+                    </p>
+                  </div>
+                  <div className="metric-icon-wrapper metric-icon-cyan">
+                    <Store size={22} />
+                  </div>
+                </div>
+
+                <div className="metric-card">
+                  <div>
+                    <p className="metric-label">Merchant Trading Volume</p>
+                    <h3 className="metric-value">
+                      ${totalOverallUsdtVolume.toLocaleString()}{' '}
+                      <span style={{ fontSize: '0.85rem', color: 'var(--accent-cyan)', fontWeight: 600 }}>USDT</span>
+                    </h3>
+                    <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.35rem' }}>
+                      ≈ ₹{totalOverallInrVolume.toLocaleString('en-IN', { maximumFractionDigits: 0 })} Total Turnover
+                    </p>
+                  </div>
+                  <div className="metric-icon-wrapper metric-icon-emerald">
+                    <Coins size={22} />
+                  </div>
+                </div>
+
+                <div className="metric-card">
+                  <div>
+                    <p className="metric-label">Payout Accounts Configured</p>
+                    <h3 className="metric-value">
+                      {totalWithBankCount} / {totalMerchantsCount}{' '}
+                      <span style={{ fontSize: '0.85rem', color: totalWithBankCount === totalMerchantsCount ? 'var(--color-success)' : 'var(--accent-gold)', fontWeight: 600 }}>
+                        Ready
+                      </span>
+                    </h3>
+                    <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.35rem' }}>
+                      {totalMerchantsCount - totalWithBankCount > 0 ? `⚠️ ${totalMerchantsCount - totalWithBankCount} pending bank details` : '✓ All merchants bank-ready'}
+                    </p>
+                  </div>
+                  <div className="metric-icon-wrapper metric-icon-gold">
+                    <CreditCard size={22} />
+                  </div>
+                </div>
+
+                <div className="metric-card">
+                  <div>
+                    <p className="metric-label">Partner Network Coverage</p>
+                    <h3 className="metric-value">
+                      {totalReferredCount}{' '}
+                      <span style={{ fontSize: '0.85rem', color: 'var(--accent-purple)', fontWeight: 600 }}>Via Partners</span>
+                    </h3>
+                    <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.35rem' }}>
+                      {totalMerchantsCount - totalReferredCount} Direct Organic Registrations
+                    </p>
+                  </div>
+                  <div className="metric-icon-wrapper metric-icon-purple">
+                    <Users size={22} />
+                  </div>
+                </div>
+              </div>
+
+              {/* Main Directory Table Container */}
+              <div className="dashboard-card" style={{ padding: '1.5rem', width: '100%', maxWidth: '100%', boxSizing: 'border-box' }}>
+                {/* Header & Controls Toolbar */}
+                <div className="card-header" style={{ marginBottom: '1.25rem', flexWrap: 'wrap', gap: '1rem' }}>
+                  <div>
+                    <h3 className="card-title">
+                      <Store size={20} style={{ color: 'var(--accent-cyan)' }} />
+                      Verified Merchants & Sellers Directory
+                    </h3>
+                    <p style={{ color: 'var(--text-muted)', fontSize: '0.82rem', marginTop: '0.25rem' }}>
+                      Search, track trading turnover, payout bank details, and referring affiliate partners
+                    </p>
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                    <span className="badge badge-verified">
+                      {filteredMerchants.length} of {totalMerchantsCount} Merchants
+                    </span>
+
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => handleGenerateMerchantsPdf(filteredMerchants)}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.4rem',
+                        background: 'linear-gradient(135deg, #06b6d4, #2563eb)',
+                        border: 'none',
+                        color: '#ffffff',
+                        fontWeight: 700,
+                        padding: '0.45rem 0.95rem'
+                      }}
+                      title="Export printable statement containing all filtered merchants"
+                    >
+                      <Printer size={14} /> Export PDF ({filteredMerchants.length})
+                    </button>
+
+                    <button
+                      onClick={() => setRefreshTrigger(prev => prev + 1)}
+                      className="btn btn-secondary btn-sm"
+                      style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}
+                      title="Refresh Merchant List"
+                    >
+                      <RefreshCw size={13} /> Refresh
+                    </button>
+                  </div>
+                </div>
+
+                {/* Filter & Search Bar */}
+                <div style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '0.75rem',
+                  marginBottom: '1.25rem',
+                  flexWrap: 'wrap',
+                  background: 'var(--bg-card)',
+                  padding: '0.85rem 1rem',
+                  borderRadius: '12px',
+                  border: '1px solid var(--border-color)'
+                }}>
+                  {/* Search Input */}
+                  <div style={{ position: 'relative', flex: '1 1 280px', minWidth: '220px' }}>
+                    <Search size={15} style={{ position: 'absolute', left: '0.85rem', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+                    <input
+                      type="text"
+                      className="form-control"
+                      placeholder="Search by #Seq, Name, Email, Phone, Partner, Bank A/C..."
+                      value={merchantSearchQuery}
+                      onChange={(e) => setMerchantSearchQuery(e.target.value)}
+                      style={{ paddingLeft: '2.4rem', fontSize: '0.85rem', height: '38px', borderRadius: '8px' }}
+                    />
+                    {merchantSearchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setMerchantSearchQuery('')}
+                        style={{ position: 'absolute', right: '0.75rem', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: '12px' }}
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Controls: Sorting Dropdown */}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', background: 'var(--bg-primary)', padding: '0.2rem 0.6rem', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
+                      <ArrowUpDown size={14} style={{ color: 'var(--accent-cyan)' }} />
+                      <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>Sort:</span>
+                      <select
+                        value={merchantSortBy}
+                        onChange={(e) => setMerchantSortBy(e.target.value)}
+                        style={{
+                          background: 'transparent',
+                          border: 'none',
+                          color: 'var(--text-color)',
+                          fontSize: '0.82rem',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                          outline: 'none',
+                          padding: '0.25rem'
+                        }}
+                      >
+                        <option value="volume_desc" style={{ background: '#0f172a', color: '#fff' }}>💰 Highest Volume (सबसे ज्यादा)</option>
+                        <option value="volume_asc" style={{ background: '#0f172a', color: '#fff' }}>📉 Lowest Volume (सबसे कम)</option>
+                        <option value="tx_desc" style={{ background: '#0f172a', color: '#fff' }}>⚡ Most Transactions</option>
+                        <option value="date_desc" style={{ background: '#0f172a', color: '#fff' }}>📅 Joined: Newest First</option>
+                        <option value="date_asc" style={{ background: '#0f172a', color: '#fff' }}>📅 Joined: Oldest First</option>
+                        <option value="name_asc" style={{ background: '#0f172a', color: '#fff' }}>🔤 Name: A to Z</option>
+                        <option value="name_desc" style={{ background: '#0f172a', color: '#fff' }}>🔤 Name: Z to A</option>
+                      </select>
+                    </div>
+
+                    {/* Filter by Partner Agent */}
+                    <select
+                      value={merchantAgentFilter}
+                      onChange={(e) => setMerchantAgentFilter(e.target.value)}
+                      className="form-control"
+                      style={{ fontSize: '0.82rem', height: '38px', borderRadius: '8px', minWidth: '150px' }}
+                    >
+                      <option value="all">All Referring Sources</option>
+                      <option value="direct">Direct Signups (Organic)</option>
+                      {agents.map(a => (
+                        <option key={a.id || a._id} value={String(a.id || a._id)}>
+                          Via: {a.name} ({a.referralCode})
+                        </option>
+                      ))}
+                    </select>
+
+                    {/* Filter by Bank Account Status */}
+                    <select
+                      value={merchantBankFilter}
+                      onChange={(e) => setMerchantBankFilter(e.target.value)}
+                      className="form-control"
+                      style={{ fontSize: '0.82rem', height: '38px', borderRadius: '8px', minWidth: '130px' }}
+                    >
+                      <option value="all">All Bank Status</option>
+                      <option value="has_bank">✅ Bank / UPI Added</option>
+                      <option value="no_bank">⚠️ Missing Bank Details</option>
+                    </select>
+
+                    {(merchantSearchQuery || merchantSortBy !== 'date_desc' || merchantAgentFilter !== 'all' || merchantBankFilter !== 'all') && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => {
+                          setMerchantSearchQuery('');
+                          setMerchantSortBy('date_desc');
+                          setMerchantAgentFilter('all');
+                          setMerchantBankFilter('all');
+                        }}
+                        style={{ padding: '0.4rem 0.75rem', fontSize: '0.78rem' }}
+                      >
+                        Reset Filters
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Merchants Table */}
+                <div className="table-responsive">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th style={{ width: '40px', textAlign: 'center' }}>#</th>
+                        <th>Merchant / Seller Details</th>
+                        <th>Referred By (Partner Agent)</th>
+                        <th>Trading Turnover (USDT & INR)</th>
+                        <th>Payout Account (Bank / UPI)</th>
+                        <th style={{ textAlign: 'right' }}>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredMerchants.map((m) => {
+                        const initial = m.name ? m.name.charAt(0).toUpperCase() : 'M';
+                        const joinedStr = m.createdAt ? new Date(m.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'N/A';
+
+                        return (
+                          <tr
+                            key={m.sellerId}
+                            style={{ transition: 'var(--transition-smooth)' }}
+                          >
+                            {/* Sequence Number */}
+                            <td style={{ textAlign: 'center' }}>
+                              <span style={{
+                                fontFamily: 'var(--font-mono)',
+                                fontSize: '0.78rem',
+                                fontWeight: '700',
+                                color: 'var(--text-muted)',
+                                background: 'rgba(255, 255, 255, 0.04)',
+                                padding: '0.15rem 0.45rem',
+                                borderRadius: '6px',
+                                border: '1px solid var(--border-color)'
+                              }}>
+                                #{m.seqIndex}
+                              </span>
+                            </td>
+
+                            {/* Merchant Details */}
+                            <td>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                                <div style={{
+                                  width: '38px',
+                                  height: '38px',
+                                  borderRadius: '10px',
+                                  background: 'linear-gradient(135deg, rgba(6, 182, 212, 0.2), rgba(37, 99, 235, 0.2))',
+                                  color: 'var(--accent-cyan)',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  fontWeight: '800',
+                                  fontSize: '0.95rem',
+                                  border: '1px solid rgba(6, 182, 212, 0.35)',
+                                  flexShrink: 0
+                                }}>
+                                  {initial}
+                                </div>
+                                <div>
+                                  <div style={{ fontWeight: '700', fontSize: '0.92rem', color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                                    {m.name || 'Merchant'}
+                                    <span style={{ fontSize: '0.65rem', padding: '0.1rem 0.4rem', borderRadius: '4px', background: 'rgba(16, 185, 129, 0.12)', color: 'var(--color-success)', border: '1px solid rgba(16, 185, 129, 0.25)', fontWeight: 700 }}>
+                                      SELLER
+                                    </span>
+                                  </div>
+                                  <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+                                    {m.email} {m.phone ? `• 📞 ${m.phone}` : ''}
+                                  </div>
+                                  <div style={{ fontSize: '0.68rem', color: 'var(--text-dimmed)', marginTop: '2px' }}>
+                                    Joined: {joinedStr}
+                                  </div>
+                                </div>
+                              </div>
+                            </td>
+
+                            {/* Referred By / Under Whom */}
+                            <td>
+                              {m.matchedAgent ? (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
+                                  <div style={{ fontWeight: '700', fontSize: '0.86rem', color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                                    <Users size={13} style={{ color: 'var(--accent-purple)' }} />
+                                    {m.matchedAgent.name}
+                                  </div>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                                    <span style={{
+                                      fontFamily: 'var(--font-mono)',
+                                      color: 'var(--accent-purple-light)',
+                                      fontSize: '0.72rem',
+                                      background: 'rgba(139, 92, 246, 0.12)',
+                                      padding: '0.1rem 0.45rem',
+                                      borderRadius: '4px',
+                                      fontWeight: 700,
+                                      border: '1px solid rgba(139, 92, 246, 0.3)'
+                                    }}>
+                                      {m.matchedAgent.referralCode || 'AGENT'}
+                                    </span>
+                                    {m.matchedAgent.phone && (
+                                      <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                                        {m.matchedAgent.phone}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              ) : m.referredByAgentId ? (
+                                <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--accent-purple)', fontSize: '0.76rem', background: 'rgba(139, 92, 246, 0.1)', padding: '0.15rem 0.5rem', borderRadius: '4px', fontWeight: 700, border: '1px solid rgba(139, 92, 246, 0.25)' }}>
+                                  Ref: {String(m.referredByAgentId).slice(-6)}
+                                </span>
+                              ) : (
+                                <span style={{
+                                  fontSize: '0.76rem',
+                                  color: 'var(--text-muted)',
+                                  background: 'rgba(255, 255, 255, 0.04)',
+                                  padding: '0.2rem 0.55rem',
+                                  borderRadius: '6px',
+                                  border: '1px solid var(--border-color)',
+                                  fontStyle: 'italic',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '0.3rem'
+                                }}>
+                                  Direct Signup (Organic)
+                                </span>
+                              )}
+                            </td>
+
+                            {/* Turnover & Activity */}
+                            <td>
+                              <div>
+                                <div style={{ fontSize: '1rem', fontWeight: '800', color: m.volumeUsdt > 0 ? 'var(--accent-cyan)' : 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                                  ${m.volumeUsdt.toLocaleString()} <span style={{ fontSize: '0.75rem', fontWeight: 600 }}>USDT</span>
+                                </div>
+                                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600, marginTop: '2px' }}>
+                                  ≈ ₹{m.volumeInr.toLocaleString('en-IN', { maximumFractionDigits: 0 })} INR
+                                </div>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', marginTop: '0.35rem', flexWrap: 'wrap' }}>
+                                  <span style={{
+                                    fontSize: '0.68rem',
+                                    fontWeight: 700,
+                                    padding: '0.1rem 0.45rem',
+                                    borderRadius: '4px',
+                                    background: m.txCount > 0 ? 'rgba(6, 182, 212, 0.1)' : 'rgba(255,255,255,0.03)',
+                                    color: m.txCount > 0 ? 'var(--accent-cyan)' : 'var(--text-dimmed)',
+                                    border: '1px solid rgba(6, 182, 212, 0.25)'
+                                  }}>
+                                    {m.txCount} Total Trades
+                                  </span>
+                                  {m.approvedTxs.length > 0 && (
+                                    <span style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--color-success)' }}>
+                                      ✓ {m.approvedTxs.length} Settled
+                                    </span>
+                                  )}
+                                  {m.pendingTxs.length > 0 && (
+                                    <span style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--accent-gold)' }}>
+                                      ⏳ {m.pendingTxs.length} Pending
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </td>
+
+                            {/* Payout Bank / UPI Details */}
+                            <td>
+                              {m.hasBank ? (
+                                <div style={{
+                                  background: 'rgba(255, 255, 255, 0.02)',
+                                  padding: '0.45rem 0.65rem',
+                                  borderRadius: '8px',
+                                  border: '1px solid var(--border-color)',
+                                  fontSize: '0.78rem',
+                                  maxWidth: '220px'
+                                }}>
+                                  {m.resolvedBank.bankName && (
+                                    <div style={{ fontWeight: '700', color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                                      <Building2 size={12} style={{ color: 'var(--accent-cyan)' }} />
+                                      {m.resolvedBank.bankName}
+                                    </div>
+                                  )}
+                                  {m.resolvedBank.accountNumber && (
+                                    <div style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-color)', marginTop: '2px', fontSize: '0.76rem' }}>
+                                      A/C: {m.resolvedBank.accountNumber}
+                                    </div>
+                                  )}
+                                  {m.resolvedBank.ifscCode && (
+                                    <div style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-muted)', fontSize: '0.7rem' }}>
+                                      IFSC: {m.resolvedBank.ifscCode}
+                                    </div>
+                                  )}
+                                  {m.resolvedBank.upiId && (
+                                    <div style={{ color: 'var(--accent-cyan)', fontWeight: 600, fontSize: '0.74rem', marginTop: '2px' }}>
+                                      UPI: {m.resolvedBank.upiId}
+                                    </div>
+                                  )}
+                                  {m.resolvedBank.accountHolderName && (
+                                    <div style={{ fontSize: '0.68rem', color: 'var(--text-dimmed)', marginTop: '2px' }}>
+                                      Holder: {m.resolvedBank.accountHolderName}
+                                    </div>
+                                  )}
+                                </div>
+                              ) : (
+                                <span style={{
+                                  fontSize: '0.72rem',
+                                  color: 'var(--accent-gold)',
+                                  background: 'rgba(245, 158, 11, 0.1)',
+                                  padding: '0.2rem 0.5rem',
+                                  borderRadius: '6px',
+                                  border: '1px solid rgba(245, 158, 11, 0.25)',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '0.3rem',
+                                  fontWeight: 600
+                                }}>
+                                  ⚠️ Bank Details Not Added
+                                </span>
+                              )}
+                            </td>
+
+                            {/* Actions */}
+                            <td style={{ textAlign: 'right' }}>
+                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary btn-sm"
+                                  onClick={() => setSelectedMerchantForTrades(m)}
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '0.35rem',
+                                    fontSize: '0.76rem',
+                                    padding: '0.35rem 0.75rem',
+                                    borderRadius: '6px',
+                                    fontWeight: 700
+                                  }}
+                                  title="View full trade history and deposit transactions for this merchant"
+                                >
+                                  <Coins size={13} style={{ color: 'var(--accent-cyan)' }} />
+                                  View Trades ({m.txCount})
+                                </button>
+
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary btn-sm"
+                                  onClick={() => copyToClipboard(`${m.name} | ${m.phone || ''} | ${m.email}`, m.sellerId)}
+                                  style={{ padding: '0.35rem 0.5rem', borderRadius: '6px' }}
+                                  title="Copy merchant contact info"
+                                >
+                                  {copiedText === m.sellerId ? <Check size={12} style={{ color: 'var(--color-success)' }} /> : <Copy size={12} />}
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+
+                      {filteredMerchants.length === 0 && (
+                        <tr>
+                          <td colSpan="6" style={{ textAlign: 'center', color: 'var(--text-dimmed)', padding: '3.5rem 1.5rem' }}>
+                            <Store size={40} style={{ margin: '0 auto 0.85rem', opacity: 0.25, display: 'block' }} />
+                            <div style={{ fontWeight: 700, fontSize: '0.95rem', color: 'var(--text-main)', marginBottom: '0.35rem' }}>
+                              No Merchants Found
+                            </div>
+                            <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                              {merchantSearchQuery || merchantAgentFilter !== 'all' || merchantBankFilter !== 'all'
+                                ? 'No onboarded merchants match the selected filters or search query.'
+                                : 'No onboarded merchants registered in the system yet.'}
+                            </div>
                           </td>
                         </tr>
                       )}
@@ -4674,6 +5497,262 @@ export default function App() {
                       Close
                     </button>
                   )}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
+
+
+        {/* Merchant Complete Trades & Activity Dossier Modal */}
+        {selectedMerchantForTrades && (() => {
+          const m = selectedMerchantForTrades;
+          const sellerId = String(m.id || m._id || m.sellerId);
+          const sellerDeposits = deposits.filter(d => 
+            !isSampleDeposit(d) && (
+              String(d.userId || d.user_id) === sellerId ||
+              (d.userEmail && m.email && d.userEmail.toLowerCase() === m.email.toLowerCase()) ||
+              (d.sellerEmail && m.email && d.sellerEmail.toLowerCase() === m.email.toLowerCase())
+            )
+          );
+
+          const approvedTxs = sellerDeposits.filter(d => ['approved', 'verified', 'confirmed', 'paid'].includes((d.status || '').toLowerCase()));
+          const pendingTxs = sellerDeposits.filter(d => (d.status || '').toLowerCase() === 'pending');
+          const rejectedTxs = sellerDeposits.filter(d => (d.status || '').toLowerCase() === 'rejected');
+
+          const approvedVolumeUsdt = approvedTxs.reduce((sum, d) => sum + (parseFloat(d.amountUsdt || d.amount_usdt) || 0), 0);
+          const totalSubmittedVolumeUsdt = sellerDeposits.filter(d => (d.status || '').toLowerCase() !== 'rejected').reduce((sum, d) => sum + (parseFloat(d.amountUsdt || d.amount_usdt) || 0), 0);
+          const volumeUsdt = approvedVolumeUsdt > 0 ? approvedVolumeUsdt : totalSubmittedVolumeUsdt;
+          const volumeInr = volumeUsdt * (parseFloat(exchangeRate) || 92.5);
+
+          return (
+            <div className="modal-overlay" onClick={() => setSelectedMerchantForTrades(null)}>
+              <div 
+                className="modal-content" 
+                onClick={(e) => e.stopPropagation()} 
+                style={{ 
+                  maxWidth: '750px', 
+                  borderRadius: '16px', 
+                  border: '1px solid var(--border-color)', 
+                  boxShadow: '0 20px 50px rgba(0,0,0,0.5)',
+                  overflow: 'hidden'
+                }}
+              >
+                {/* Modal Header */}
+                <div className="modal-header" style={{ padding: '1.25rem 1.5rem', background: 'var(--bg-card)', borderBottom: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                    <div style={{
+                      width: '36px',
+                      height: '36px',
+                      borderRadius: '10px',
+                      background: 'rgba(6, 182, 212, 0.15)',
+                      color: 'var(--accent-cyan)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      fontWeight: '800',
+                      border: '1px solid rgba(6, 182, 212, 0.3)'
+                    }}>
+                      {m.name ? m.name.charAt(0).toUpperCase() : 'M'}
+                    </div>
+                    <div>
+                      <h3 className="modal-title" style={{ margin: 0, fontSize: '1.1rem' }}>
+                        {m.name || 'Merchant'} — Complete Trade Dossier
+                      </h3>
+                      <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+                        {m.email} {m.phone ? `• ${m.phone}` : ''} • Ref: {m.partnerName ? `${m.partnerName} (${m.partnerCode})` : 'Direct Signup'}
+                      </div>
+                    </div>
+                  </div>
+                  <button className="modal-close" onClick={() => setSelectedMerchantForTrades(null)}>×</button>
+                </div>
+
+                {/* Modal Body */}
+                <div className="modal-body" style={{ padding: '1.25rem 1.5rem', display: 'flex', flexDirection: 'column', gap: '1.15rem', maxHeight: '70vh', overflowY: 'auto' }}>
+                  
+                  {/* Top Stats Cards */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.75rem' }}>
+                    <div style={{ background: 'var(--bg-card-hover)', padding: '0.85rem 1rem', borderRadius: '10px', border: '1px solid var(--border-color)' }}>
+                      <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase' }}>Total USDT Volume</div>
+                      <div style={{ fontSize: '1.3rem', fontWeight: 800, color: 'var(--accent-cyan)', marginTop: '2px' }}>
+                        ${volumeUsdt.toLocaleString()}
+                      </div>
+                      <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                        ≈ ₹{volumeInr.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+                      </div>
+                    </div>
+
+                    <div style={{ background: 'var(--bg-card-hover)', padding: '0.85rem 1rem', borderRadius: '10px', border: '1px solid var(--border-color)' }}>
+                      <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase' }}>Transactions</div>
+                      <div style={{ fontSize: '1.3rem', fontWeight: 800, color: 'var(--text-main)', marginTop: '2px' }}>
+                        {sellerDeposits.length} Trades
+                      </div>
+                      <div style={{ fontSize: '0.72rem', color: 'var(--color-success)' }}>
+                        ✓ {approvedTxs.length} Settled • {pendingTxs.length} Pending
+                      </div>
+                    </div>
+
+                    <div style={{ background: 'var(--bg-card-hover)', padding: '0.85rem 1rem', borderRadius: '10px', border: '1px solid var(--border-color)' }}>
+                      <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase' }}>Payout Account</div>
+                      {m.hasBank ? (
+                        <>
+                          <div style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-main)', marginTop: '3px' }}>
+                            {m.resolvedBank.bankName || 'Bank A/C'}
+                          </div>
+                          <div style={{ fontSize: '0.74rem', color: 'var(--accent-cyan)', fontFamily: 'var(--font-mono)' }}>
+                            {m.resolvedBank.accountNumber ? `A/C: ${m.resolvedBank.accountNumber}` : `UPI: ${m.resolvedBank.upiId}`}
+                          </div>
+                        </>
+                      ) : (
+                        <div style={{ fontSize: '0.78rem', color: 'var(--accent-gold)', fontWeight: 600, marginTop: '4px' }}>
+                          ⚠️ No Bank Details Added
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Transactions Table for this Merchant */}
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.65rem' }}>
+                      <h4 style={{ margin: 0, fontSize: '0.9rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                        <Coins size={15} style={{ color: 'var(--accent-cyan)' }} />
+                        Submitted Deposit Transactions ({sellerDeposits.length})
+                      </h4>
+                    </div>
+
+                    <div className="table-responsive" style={{ maxHeight: '340px', overflowY: 'auto' }}>
+                      <table className="data-table" style={{ fontSize: '0.82rem' }}>
+                        <thead>
+                          <tr>
+                            <th style={{ width: '35px', textAlign: 'center' }}>#</th>
+                            <th>Date & Time</th>
+                            <th>Amount (USDT)</th>
+                            <th>Rate & INR</th>
+                            <th>Network</th>
+                            <th>TxHash</th>
+                            <th>Status</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {sellerDeposits.map((dep, txIdx) => {
+                            const rawSt = (dep.status || 'pending').toLowerCase();
+                            const isP = rawSt === 'pending';
+                            const isA = ['approved', 'verified', 'confirmed', 'paid'].includes(rawSt);
+                            const isR = rawSt === 'rejected';
+
+                            const explorerUrl = dep.network === 'TRC20' 
+                              ? `https://tronscan.org/#/transaction/${dep.txHash}` 
+                              : dep.network === 'SOL'
+                              ? `https://solscan.io/tx/${dep.txHash}`
+                              : dep.network === 'ERC20'
+                              ? `https://etherscan.io/tx/${dep.txHash}`
+                              : `https://bscscan.com/tx/${dep.txHash}`;
+
+                            let dateDisplay = 'N/A';
+                            try {
+                              dateDisplay = dep.createdAt ? new Date(dep.createdAt).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' }) : 'N/A';
+                            } catch (_) {}
+
+                            return (
+                              <tr key={dep._id || dep.id || txIdx}>
+                                <td style={{ textAlign: 'center', fontFamily: 'var(--font-mono)', color: 'var(--text-muted)' }}>
+                                  {txIdx + 1}
+                                </td>
+                                <td style={{ fontSize: '0.75rem', whiteSpace: 'nowrap' }}>
+                                  {dateDisplay}
+                                </td>
+                                <td>
+                                  <strong style={{ color: 'var(--accent-cyan)' }}>
+                                    {(dep.amountUsdt || 0).toFixed(2)} USDT
+                                  </strong>
+                                </td>
+                                <td>
+                                  <div style={{ fontWeight: 600 }}>
+                                    ₹{((dep.amountUsdt || 0) * (dep.rateLockedInr || 92.5)).toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+                                  </div>
+                                  <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+                                    @ ₹{(dep.rateLockedInr || 92.5).toFixed(2)}
+                                  </div>
+                                </td>
+                                <td>
+                                  <span className={`network-badge badge-${(dep.network || 'TRC20').toLowerCase()}`} style={{ fontSize: '0.68rem', padding: '0.15rem 0.45rem' }}>
+                                    {dep.network || 'TRC20'}
+                                  </span>
+                                </td>
+                                <td>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                                    <a
+                                      href={explorerUrl}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      style={{
+                                        color: 'var(--accent-purple-light)',
+                                        textDecoration: 'none',
+                                        fontFamily: 'var(--font-mono)',
+                                        fontSize: '0.72rem',
+                                        background: 'rgba(139, 92, 246, 0.1)',
+                                        padding: '0.15rem 0.4rem',
+                                        borderRadius: '4px',
+                                        border: '1px solid rgba(139, 92, 246, 0.25)',
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '0.2rem'
+                                      }}
+                                    >
+                                      {dep.txHash ? `${dep.txHash.substring(0, 6)}...${dep.txHash.substring(dep.txHash.length - 4)}` : 'No Hash'}
+                                      <ExternalLink size={9} />
+                                    </a>
+                                    {dep.txHash && (
+                                      <button
+                                        type="button"
+                                        onClick={() => copyToClipboard(dep.txHash, dep.txHash)}
+                                        style={{ background: 'none', border: 'none', color: copiedText === dep.txHash ? 'var(--color-success)' : 'var(--text-muted)', cursor: 'pointer', padding: '1px' }}
+                                        title="Copy TxHash"
+                                      >
+                                        {copiedText === dep.txHash ? <Check size={11} /> : <Copy size={11} />}
+                                      </button>
+                                    )}
+                                  </div>
+                                </td>
+                                <td>
+                                  <span className={`badge badge-${rawSt}`} style={{ fontSize: '0.68rem', padding: '0.15rem 0.5rem' }}>
+                                    {isP && <Clock size={10} />}
+                                    {isA && <CheckCircle2 size={10} />}
+                                    {isR && <XCircle size={10} />}
+                                    {dep.status || 'Pending'}
+                                  </span>
+                                </td>
+                              </tr>
+                            );
+                          })}
+
+                          {sellerDeposits.length === 0 && (
+                            <tr>
+                              <td colSpan="7" style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
+                                No deposit transactions submitted by this merchant yet.
+                              </td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                </div>
+
+                {/* Modal Footer */}
+                <div className="modal-footer" style={{ padding: '1rem 1.5rem', background: 'var(--bg-card)', borderTop: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                    Merchant ID: <span style={{ fontFamily: 'var(--font-mono)' }}>{m.sellerId}</span>
+                  </div>
+                  <button 
+                    type="button" 
+                    className="btn btn-secondary btn-sm" 
+                    onClick={() => setSelectedMerchantForTrades(null)}
+                  >
+                    Close Dossier
+                  </button>
                 </div>
               </div>
             </div>
