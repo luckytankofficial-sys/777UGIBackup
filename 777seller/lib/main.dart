@@ -34,6 +34,7 @@ class MyApp extends ConsumerWidget {
     return MaterialApp.router(
       title: '777 USDT Gateway India',
       debugShowCheckedModeBanner: false,
+      scaffoldMessengerKey: rootScaffoldMessengerKey,
       
       // Theme settings
       theme: AppTheme.lightTheme,

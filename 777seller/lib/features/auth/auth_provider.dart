@@ -19,7 +19,6 @@ class AuthState {
   final String? token;
   final bool loading;
   final String? error;
-  final bool isOtpSent;
   final String? phoneNumber;
   final bool isRegistered;
   final bool isInitialized;
@@ -29,7 +28,6 @@ class AuthState {
     this.token,
     this.loading = false,
     this.error,
-    this.isOtpSent = false,
     this.phoneNumber,
     this.isRegistered = false,
     this.isInitialized = false,
@@ -40,7 +38,6 @@ class AuthState {
     String? token,
     bool? loading,
     String? error,
-    bool? isOtpSent,
     String? phoneNumber,
     bool? isRegistered,
     bool? isInitialized,
@@ -50,7 +47,6 @@ class AuthState {
       token: token ?? this.token,
       loading: loading ?? this.loading,
       error: error, // Can reset error by passing null
-      isOtpSent: isOtpSent ?? this.isOtpSent,
       phoneNumber: phoneNumber ?? this.phoneNumber,
       isRegistered: isRegistered ?? this.isRegistered,
       isInitialized: isInitialized ?? this.isInitialized,
@@ -99,52 +95,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     }
   }
 
-  // Step 1: Send OTP to Phone Number
-  Future<bool> sendOtp(String phone) async {
-    state = state.copyWith(loading: true, error: null);
-    try {
-      // Simulate SMS OTP dispatch
-      await Future.delayed(const Duration(seconds: 1));
 
-      await _secureStorage.saveTempPhone(phone);
-
-      state = state.copyWith(
-        loading: false,
-        isOtpSent: true,
-        phoneNumber: phone,
-        isRegistered: false,
-      );
-      return true;
-    } catch (e) {
-      state = state.copyWith(
-        loading: false,
-        error: 'Failed to send OTP. Try again.',
-      );
-      return false;
-    }
-  }
-
-  // Step 2: Verify OTP
-  Future<bool> verifyOtp(String otp) async {
-    state = state.copyWith(loading: true, error: null);
-    try {
-      await Future.delayed(const Duration(seconds: 1));
-      if (otp != '123456') {
-        state = state.copyWith(
-          loading: false,
-          error: 'Invalid 6-digit OTP code.',
-        );
-        return false;
-      }
-
-      // User moves forward to authentication or details completion
-      state = state.copyWith(loading: false);
-      return true;
-    } catch (e) {
-      state = state.copyWith(loading: false, error: 'OTP verification failed.');
-      return false;
-    }
-  }
 
   // Step 3: Register new user
   Future<bool> register({
@@ -176,7 +127,6 @@ class AuthNotifier extends StateNotifier<AuthState> {
         final user = UserModel.fromJson(response.data['user']);
         await _secureStorage.saveTokens(
           accessToken: token,
-          refreshToken: 'valid_mock_refresh_token',
         );
         await _secureStorage.clearTempPhone();
 
@@ -222,7 +172,6 @@ class AuthNotifier extends StateNotifier<AuthState> {
         final user = UserModel.fromJson(response.data['user']);
         await _secureStorage.saveTokens(
           accessToken: token,
-          refreshToken: 'valid_mock_refresh_token',
         );
         await _secureStorage.clearTempPhone();
 
@@ -253,6 +202,58 @@ class AuthNotifier extends StateNotifier<AuthState> {
       return false;
     } catch (e) {
       state = state.copyWith(loading: false, error: "Connection error: $e");
+      return false;
+    }
+  }
+
+  Future<bool> updateProfile({
+    required String name,
+    required String phone,
+    required String email,
+    String? password,
+    String? currentPassword,
+  }) async {
+    state = state.copyWith(loading: true, error: null);
+    try {
+      final payload = <String, dynamic>{
+        'name': name.trim(),
+        'phone': phone.trim(),
+        'email': email.trim().toLowerCase(),
+      };
+      if (password != null && password.trim().isNotEmpty) {
+        payload['password'] = password.trim();
+        if (currentPassword != null && currentPassword.trim().isNotEmpty) {
+          payload['currentPassword'] = currentPassword.trim();
+        }
+      }
+
+      final response = await _apiClient.dio.put(
+        '/api/auth/profile',
+        data: payload,
+      );
+
+      if (response.data['success'] == true && response.data['user'] != null) {
+        final updatedUser = UserModel.fromJson(response.data['user']);
+        state = state.copyWith(
+          loading: false,
+          user: updatedUser,
+        );
+        return true;
+      } else {
+        state = state.copyWith(
+          loading: false,
+          error: response.data['error'] ?? 'Failed to update profile.',
+        );
+        return false;
+      }
+    } on DioException catch (e) {
+      final message = e.response?.data != null && e.response?.data['error'] != null
+          ? e.response?.data['error'].toString() ?? 'Server error'
+          : (e.message ?? 'Network error');
+      state = state.copyWith(loading: false, error: message);
+      return false;
+    } catch (e) {
+      state = state.copyWith(loading: false, error: 'Unexpected error: $e');
       return false;
     }
   }

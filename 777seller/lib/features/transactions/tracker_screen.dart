@@ -1,12 +1,15 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../shared/widgets/app_scaffold.dart';
 import 'transactions_provider.dart';
 import '../home/rate_provider.dart';
 import '../auth/auth_provider.dart';
+import '../profile/locale_provider.dart';
 
 class TrackerScreen extends ConsumerStatefulWidget {
   final String depositId;
@@ -19,26 +22,15 @@ class TrackerScreen extends ConsumerStatefulWidget {
 
 class _TrackerScreenState extends ConsumerState<TrackerScreen> {
   Timer? _pollingTimer;
-  int _simulatedConfirmations = 4;
-  late final Timer _simulatedTimer;
 
   @override
   void initState() {
     super.initState();
     _startPolling();
-
-    // Simulate incremental blockchain confirmations
-    _simulatedTimer = Timer.periodic(const Duration(seconds: 4), (timer) {
-      if (mounted && _simulatedConfirmations < 20) {
-        setState(() {
-          _simulatedConfirmations++;
-        });
-      }
-    });
   }
 
   void _startPolling() {
-    // Poll the dashboard endpoints every 10 seconds while open
+    // Poll the dashboard endpoint every 10 seconds while open
     _pollingTimer = Timer.periodic(const Duration(seconds: 10), (timer) async {
       await ref.read(transactionsNotifierProvider.notifier).fetchDashboard();
     });
@@ -47,7 +39,6 @@ class _TrackerScreenState extends ConsumerState<TrackerScreen> {
   @override
   void dispose() {
     _pollingTimer?.cancel();
-    _simulatedTimer.cancel();
     super.dispose();
   }
 
@@ -108,11 +99,34 @@ class _TrackerScreenState extends ConsumerState<TrackerScreen> {
     }
   }
 
+  void _copyToClipboard(BuildContext context, String text, String label, bool isHindi) {
+    if (text.isEmpty) return;
+    Clipboard.setData(ClipboardData(text: text));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: const Color(0xFF138808),
+        duration: const Duration(seconds: 2),
+        content: Row(
+          children: [
+            const Icon(Icons.check_circle_rounded, color: Colors.white, size: 18),
+            const SizedBox(width: 8),
+            Text(
+              isHindi ? '$label कॉपी हो गया' : '$label copied to clipboard',
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final txState = ref.watch(transactionsNotifierProvider);
+    final locale = ref.watch(localeProvider);
+    final isHindi = locale.languageCode == 'hi';
 
-    // Find the current active transaction matching depositId
+    // Find the active transaction matching depositId
     final TransactionModel activeTx = txState.transactions.firstWhere(
       (tx) => tx.id == widget.depositId,
       orElse: () => txState.transactions.isNotEmpty
@@ -120,30 +134,22 @@ class _TrackerScreenState extends ConsumerState<TrackerScreen> {
           : TransactionModel(
               id: widget.depositId,
               userId: '',
-              txHash: '0xHashLoading...',
+              txHash: '',
               amountUsdt: 0.0,
               network: 'TRC20',
-              rateLockedInr: 88.5,
+              rateLockedInr: 0,
               status: 'pending',
               createdAt: DateTime.now().toIso8601String(),
             ),
     );
 
-    final String status = activeTx.status;
-    final isPayoutPaid = activeTx.payout?.status == 'paid';
+    final lockedRate = activeTx.rateLockedInr > 0
+        ? activeTx.rateLockedInr
+        : (ref.watch(settingsNotifierProvider).exchangeRate > 0
+            ? ref.watch(settingsNotifierProvider).exchangeRate
+            : 92.50);
 
-    // Determine active steps
-    // Steps: 0: Awaiting, 1: Confirming, 2: Verified, 3: Processing, 4: Paid
-    int currentStep = 0;
-    if (status == 'pending') {
-      currentStep = 1;
-    } else if (status == 'confirmed') {
-      currentStep = 2;
-    } else if (status == 'verified') {
-      currentStep = 3;
-    } else if (status == 'paid' || isPayoutPaid) {
-      currentStep = 4;
-    }
+    final expectedPayout = activeTx.amountUsdt * lockedRate;
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bgClr = isDark ? const Color(0xFF0B0F19) : const Color(0xFFF8F9FA);
@@ -151,222 +157,437 @@ class _TrackerScreenState extends ConsumerState<TrackerScreen> {
     final borderClr = isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
     final textPrim = isDark ? const Color(0xFFF8FAFC) : const Color(0xFF1E293B);
     final textSec = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
-    final activeGreen = isDark ? const Color(0xFF00E676) : const Color(0xFF0F9D58);
+    final activeGreen = const Color(0xFF00E676);
+    final activeRed = const Color(0xFFFF5252);
+    final isPaid = activeTx.status == 'paid' || activeTx.payout?.status == 'paid';
+    final isApproved = activeTx.status == 'approved' || isPaid;
+    final isRejected = activeTx.status == 'rejected';
 
     return AppScaffold(
       backgroundColor: bgClr,
       appBar: AppBar(
-        title: const Text('Transaction Tracker'),
+        title: Text(isHindi ? 'लेन-देन रसीद' : 'Transaction Receipt'),
         backgroundColor: bgClr,
         iconTheme: IconThemeData(color: textPrim),
         elevation: 0,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_rounded),
+          onPressed: () {
+            if (context.canPop()) {
+              context.pop();
+            } else {
+              context.go('/home');
+            }
+          },
+        ),
       ),
       body: RefreshIndicator(
         onRefresh: () async {
-          await ref
-              .read(transactionsNotifierProvider.notifier)
-              .fetchDashboard();
+          await ref.read(transactionsNotifierProvider.notifier).fetchDashboard();
         },
         child: SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(24),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              // Receipt Overview Card
+              const SizedBox(height: 8),
+
+              // ==============================================================
+              // ⭐ CELEBRATORY CHECKMARK / STATUS HEADER ⭐
+              // ==============================================================
+              Container(
+                width: 76,
+                height: 76,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: (isRejected ? activeRed : activeGreen).withValues(alpha: 0.15),
+                  border: Border.all(color: isRejected ? activeRed : activeGreen, width: 2.5),
+                  boxShadow: [
+                    BoxShadow(
+                      color: (isRejected ? activeRed : activeGreen).withValues(alpha: 0.25),
+                      blurRadius: 18,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: Icon(
+                  isRejected
+                      ? Icons.cancel_rounded
+                      : Icons.check_rounded,
+                  color: isRejected ? activeRed : activeGreen,
+                  size: 48,
+                ),
+              ),
+              const SizedBox(height: 16),
+
+              Text(
+                isRejected
+                    ? (isHindi ? 'डिपॉजिट अस्वीकृत (Rejected)' : 'Deposit Rejected')
+                    : (isApproved
+                        ? (isHindi ? 'डिपॉजिट स्वीकृत (Approved)!' : 'Deposit Approved!')
+                        : (isHindi ? 'डिपॉजिट सबमिट हो गया!' : 'Deposit Submitted!')),
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w900,
+                  color: isRejected ? activeRed : textPrim,
+                  letterSpacing: -0.3,
+                ),
+              ),
+              const SizedBox(height: 4),
+
+              Text(
+                isRejected
+                    ? (isHindi
+                        ? 'यह लेन-देन एडमिन द्वारा अस्वीकृत कर दिया गया है'
+                        : 'This transaction was rejected by admin')
+                    : (isApproved
+                        ? (isHindi
+                            ? 'आपका लेन-देन स्वीकृत हो गया है और भुगतान प्रक्रिया में है'
+                            : 'Your deposit was approved and payout is being processed')
+                        : (isHindi
+                            ? 'आपका लेन-देन सफलतापूर्वक दर्ज कर लिया गया है'
+                            : 'Your transaction has been recorded successfully')),
+                style: TextStyle(fontSize: 13, color: textSec),
+              ),
+              const SizedBox(height: 24),
+
+              // ==============================================================
+              // ⭐ EXPECTED INR PAYOUT CARD ⭐
+              // ==============================================================
               Container(
                 width: double.infinity,
-                padding: const EdgeInsets.all(20),
+                padding: const EdgeInsets.all(22),
                 decoration: BoxDecoration(
                   color: cardClr,
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: BorderRadius.circular(20),
                   border: Border.all(color: borderClr),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.05),
+                      blurRadius: 14,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
                 ),
                 child: Column(
                   children: [
                     Text(
-                      'Expected INR Payout',
-                      style: TextStyle(color: textSec, fontSize: 12),
+                      isHindi ? 'अपेक्षित INR भुगतान' : 'Expected INR Payout',
+                      style: TextStyle(
+                        color: textSec,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 0.5,
+                      ),
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      _formatIndianCurrency(
-                        activeTx.amountUsdt * activeTx.rateLockedInr,
-                      ),
+                      _formatIndianCurrency(expectedPayout),
                       style: TextStyle(
-                        fontSize: 28,
-                        fontWeight: FontWeight.bold,
+                        fontSize: 32,
+                        fontWeight: FontWeight.w900,
                         color: activeGreen,
+                        letterSpacing: -0.5,
                       ),
                     ),
+                    const SizedBox(height: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: isPaid
+                            ? activeGreen.withValues(alpha: 0.15)
+                            : Colors.amber.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: isPaid
+                              ? activeGreen.withValues(alpha: 0.4)
+                              : Colors.amber.withValues(alpha: 0.4),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            isPaid ? Icons.check_circle_rounded : Icons.hourglass_top_rounded,
+                            size: 13,
+                            color: isPaid ? activeGreen : Colors.amber,
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            isPaid
+                                ? (isHindi ? 'भुगतान पूर्ण' : 'PAID')
+                                : (isHindi ? 'समीक्षा में' : 'UNDER REVIEW'),
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w900,
+                              color: isPaid ? activeGreen : Colors.amber,
+                              letterSpacing: 0.8,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+
                     Divider(height: 32, color: borderClr),
-                    _buildDetailRow(
-                      'Amount Sold:',
-                      '${activeTx.amountUsdt} USDT (${activeTx.network})',
+
+                    // Amount Sold
+                    _buildReceiptRow(
+                      label: isHindi ? 'बिक्री राशि (Amount Sold)' : 'Amount Sold',
+                      value: '${activeTx.amountUsdt.toStringAsFixed(2)} USDT',
+                      subtitle: 'Network: ${activeTx.network}',
+                      textPrim: textPrim,
+                      textSec: textSec,
                     ),
-                    const SizedBox(height: 8),
-                    _buildDetailRow(
-                      'Locked Rate:',
-                      '₹${activeTx.rateLockedInr.toStringAsFixed(2)} / USDT',
+                    const SizedBox(height: 12),
+
+                    // Locked Rate
+                    _buildReceiptRow(
+                      label: isHindi ? 'लॉक की गई दर (Locked Rate)' : 'Locked Rate',
+                      value: '₹${lockedRate.toStringAsFixed(2)} / USDT',
+                      textPrim: textPrim,
+                      textSec: textSec,
                     ),
-                    const SizedBox(height: 8),
-                    _buildDetailRow(
-                      'TXID Hash:',
-                      activeTx.txHash,
-                      isHash: true,
+                    const SizedBox(height: 12),
+
+                    // Transaction Hash (TXID)
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          isHindi ? 'लेन-देन हैश (TXID)' : 'Transaction (TXID)',
+                          style: TextStyle(color: textSec, fontSize: 13),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: InkWell(
+                            onTap: () => _copyToClipboard(
+                              context,
+                              activeTx.txHash,
+                              'TXID Hash',
+                              isHindi,
+                            ),
+                            borderRadius: BorderRadius.circular(8),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.end,
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    activeTx.txHash.isNotEmpty ? activeTx.txHash : '—',
+                                    textAlign: TextAlign.end,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 12,
+                                      fontFamily: 'monospace',
+                                      color: Color(0xFF64B5F6),
+                                    ),
+                                  ),
+                                ),
+                                if (activeTx.txHash.isNotEmpty) ...[
+                                  const SizedBox(width: 4),
+                                  const Icon(Icons.copy_rounded, size: 14, color: Color(0xFF64B5F6)),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
-                ),
-              ),
-              const SizedBox(height: 32),
-
-              Text(
-                'Processing Timeline',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: textPrim,
                 ),
               ),
               const SizedBox(height: 20),
 
-              // Vertical Stepper Timeline
-              _buildTimelineStep(
-                index: 0,
-                title: 'Awaiting Deposit Detected',
-                subtitle: 'Sellers submitted transaction receipt proof.',
-                isActive: currentStep >= 0,
-                isCompleted: currentStep > 0,
-              ),
-              _buildTimelineStep(
-                index: 1,
-                title: 'Confirming on Blockchain',
-                subtitle: currentStep == 1
-                    ? 'Confirmations: $_simulatedConfirmations/20...'
-                    : (currentStep > 1
-                          ? 'Confirmed on chain ✓'
-                          : 'Awaiting nodes...'),
-                isActive: currentStep >= 1,
-                isCompleted: currentStep > 1,
-              ),
-              _buildTimelineStep(
-                index: 2,
-                title: 'USDT Received & Verified',
-                subtitle: 'Platform compliance desk verified the funds.',
-                isActive: currentStep >= 2,
-                isCompleted: currentStep > 2,
-              ),
-              _buildTimelineStep(
-                index: 3,
-                title: 'INR Payout Processing',
-                subtitle: 'Platform banking node is sending IMPS/UPI transfer.',
-                isActive: currentStep >= 3,
-                isCompleted: currentStep > 3,
-              ),
-              _buildTimelineStep(
-                index: 4,
-                title: 'Paid (Complete)',
-                subtitle: isPayoutPaid
-                    ? 'INR Sent! UTR: ${activeTx.payout?.payoutReference ?? "Verified"}'
-                    : 'Awaiting bank reference code...',
-                isActive: currentStep >= 4,
-                isCompleted: currentStep >= 4,
-                isLast: true,
-              ),
-              const SizedBox(height: 16),
-
-              // Quick Cash Dispatch / Support Card
+              // ==============================================================
+              // ⭐ DYNAMIC STATUS TICK / ALERT BANNER ⭐
+              // ==============================================================
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(16),
-                margin: const EdgeInsets.only(top: 8, bottom: 24),
                 decoration: BoxDecoration(
-                  color: cardClr,
+                  color: isRejected
+                      ? (isDark ? const Color(0xFF281114) : const Color(0xFFFFEBEE))
+                      : (isDark ? const Color(0xFF0F2318) : const Color(0xFFE8F5E9)),
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: borderClr),
+                  border: Border.all(
+                    color: isRejected
+                        ? activeRed.withValues(alpha: 0.4)
+                        : const Color(0xFF138808).withValues(alpha: 0.35),
+                  ),
                 ),
-                child: Column(
+                child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        const Icon(Icons.support_agent_rounded, size: 20, color: Color(0xFF00E676)),
-                        const SizedBox(width: 8),
-                        Text(
-                          'Need Instant Cash / Hawala Payout?',
-                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: textPrim),
-                        ),
-                      ],
+                    Container(
+                      padding: const EdgeInsets.all(6),
+                      decoration: BoxDecoration(
+                        color: isRejected ? activeRed : const Color(0xFF138808),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        isRejected ? Icons.cancel_rounded : Icons.check_rounded,
+                        color: Colors.white,
+                        size: 18,
+                      ),
                     ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Directly connect with our Cash Dispatcher to verify your TXID on ${ref.watch(settingsNotifierProvider).hawalaChannel == "whatsapp" ? "WhatsApp" : "Telegram"}.',
-                      style: TextStyle(fontSize: 12, color: textSec),
-                    ),
-                    const SizedBox(height: 14),
-                    Builder(
-                      builder: (context) {
-                        final settings = ref.watch(settingsNotifierProvider);
-                        final channel = settings.hawalaChannel;
-
-                        if (channel == 'both') {
-                          return Row(
-                            children: [
-                              Expanded(
-                                child: ElevatedButton.icon(
-                                  onPressed: () => _launchTransactionChat(activeTx, forcedChannel: 'whatsapp'),
-                                  icon: const Icon(Icons.chat_bubble_rounded, size: 16, color: Colors.white),
-                                  label: const Text('WhatsApp', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white)),
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: const Color(0xFF25D366),
-                                    padding: const EdgeInsets.symmetric(vertical: 10),
-                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: ElevatedButton.icon(
-                                  onPressed: () => _launchTransactionChat(activeTx, forcedChannel: 'telegram'),
-                                  icon: const Icon(Icons.send_rounded, size: 16, color: Colors.white),
-                                  label: const Text('Telegram', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white)),
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: const Color(0xFF0088CC),
-                                    padding: const EdgeInsets.symmetric(vertical: 10),
-                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          );
-                        } else if (channel == 'whatsapp') {
-                          return ElevatedButton.icon(
-                            onPressed: () => _launchTransactionChat(activeTx, forcedChannel: 'whatsapp'),
-                            icon: const Icon(Icons.chat_bubble_rounded, size: 16, color: Colors.white),
-                            label: const Text('CONNECT ON WHATSAPP', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white)),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: const Color(0xFF25D366),
-                              minimumSize: const Size(double.infinity, 44),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            isRejected
+                                ? (isHindi
+                                    ? 'लेन-देन एडमिन द्वारा अस्वीकृत कर दिया गया है'
+                                    : 'Transaction rejected by admin')
+                                : (isApproved
+                                    ? (isHindi
+                                        ? 'डिपॉजिट स्वीकृत! भुगतान प्रक्रिया में है।'
+                                        : 'Deposit approved! Payout in progress.')
+                                    : (isHindi
+                                        ? 'लेन-देन समीक्षा में है। कृपया थोड़ी देर प्रतीक्षा करें।'
+                                        : 'Transaction is under review. Please wait for a while.')),
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                              color: isRejected
+                                  ? (isDark ? const Color(0xFFFF5252) : const Color(0xFFC62828))
+                                  : (isDark ? const Color(0xFF00E676) : const Color(0xFF1B5E20)),
                             ),
-                          );
-                        } else {
-                          return ElevatedButton.icon(
-                            onPressed: () => _launchTransactionChat(activeTx, forcedChannel: 'telegram'),
-                            icon: const Icon(Icons.send_rounded, size: 16, color: Colors.white),
-                            label: const Text('CONNECT ON TELEGRAM', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white)),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: const Color(0xFF0088CC),
-                              minimumSize: const Size(double.infinity, 44),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            isRejected
+                                ? (isHindi
+                                    ? 'कृपया अपने TXID और नेटवर्क विवरण की जाँच करें या अधिक सहायता के लिए सपोर्ट से संपर्क करें।'
+                                    : 'Please check your TXID and network details or contact customer support for assistance.')
+                                : (isApproved
+                                    ? (isHindi
+                                        ? 'आपका INR भुगतान आपके पंजीकृत बैंक/UPI खाते में भेजा जा रहा है।'
+                                        : 'Your INR payout is being transferred to your registered bank / UPI account.')
+                                    : (isHindi
+                                        ? 'ब्लॉकचेन पर पुष्टि होते ही INR भुगतान आपके पंजीकृत खाते में स्थानांतरित कर दिया जाएगा।'
+                                        : 'Once verified on the blockchain, your INR payout will be credited directly to your registered payout account.')),
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: isDark ? Colors.white70 : Colors.black87,
+                              height: 1.35,
                             ),
-                          );
-                        }
-                      },
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
               ),
+              const SizedBox(height: 28),
+
+              // ==============================================================
+              // ⭐ DIRECT BACK TO HOME ACTION BUTTONS ⭐
+              // ==============================================================
+              SizedBox(
+                width: double.infinity,
+                height: 52,
+                child: Container(
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFFFF9933), Color(0xFF138808)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: BorderRadius.circular(14),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFF138808).withValues(alpha: 0.35),
+                        blurRadius: 14,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      onTap: () => context.go('/home'),
+                      borderRadius: BorderRadius.circular(14),
+                      splashColor: Colors.white.withValues(alpha: 0.25),
+                      child: Center(
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const Icon(Icons.home_rounded, color: Colors.white, size: 22),
+                            const SizedBox(width: 10),
+                            Text(
+                              isHindi ? 'होम पर वापस जाएं' : 'BACK TO HOME',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 1.1,
+                                fontSize: 15,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+
+              // View In History secondary button
+              SizedBox(
+                width: double.infinity,
+                height: 46,
+                child: OutlinedButton.icon(
+                  onPressed: () => context.go('/history'),
+                  icon: const Icon(Icons.receipt_long_rounded, size: 18),
+                  label: Text(
+                    isHindi ? 'लेन-देन इतिहास देखें' : 'View in History',
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: textPrim,
+                    side: BorderSide(color: borderClr),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 24),
+
+              // ==============================================================
+              // ⭐ QUICK SUPPORT LINK ⭐
+              // ==============================================================
+              Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: () => _launchTransactionChat(activeTx),
+                  borderRadius: BorderRadius.circular(12),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.support_agent_rounded, size: 18, color: Color(0xFF00E676)),
+                        const SizedBox(width: 8),
+                        Text(
+                          isHindi
+                              ? 'मदद चाहिए? सहायता से संपर्क करें'
+                              : 'Need assistance? Chat with Support',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: activeGreen,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
             ],
           ),
         ),
@@ -374,122 +595,35 @@ class _TrackerScreenState extends ConsumerState<TrackerScreen> {
     );
   }
 
-  Widget _buildDetailRow(String label, String value, {bool isHash = false}) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final textPrim = isDark ? const Color(0xFFF8FAFC) : const Color(0xFF1E293B);
-    final textSec = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
-
+  Widget _buildReceiptRow({
+    required String label,
+    required String value,
+    String? subtitle,
+    required Color textPrim,
+    required Color textSec,
+  }) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         Text(label, style: TextStyle(color: textSec, fontSize: 13)),
-        const SizedBox(width: 16),
-        Expanded(
-          child: Text(
-            value,
-            textAlign: TextAlign.end,
-            maxLines: isHash ? 1 : 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontWeight: FontWeight.bold,
-              fontSize: 13,
-              fontFamily: isHash ? 'monospace' : null,
-              color: isHash ? Colors.blue : textPrim,
+        const SizedBox(width: 14),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Text(
+              value,
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: textPrim),
             ),
-          ),
+            if (subtitle != null) ...[
+              const SizedBox(height: 2),
+              Text(
+                subtitle,
+                style: TextStyle(fontSize: 11, color: textSec),
+              ),
+            ],
+          ],
         ),
       ],
-    );
-  }
-
-  Widget _buildTimelineStep({
-    required int index,
-    required String title,
-    required String subtitle,
-    required bool isActive,
-    required bool isCompleted,
-    bool isLast = false,
-  }) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final borderClr = isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
-    final textPrim = isDark ? const Color(0xFFF8FAFC) : const Color(0xFF1E293B);
-    final textSec = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
-    final activeGreen = isDark ? const Color(0xFF00E676) : const Color(0xFF0F9D58);
-
-    Color iconColor = isDark ? const Color(0xFF334155) : Colors.grey[300]!;
-    Widget iconChild = Text(
-      '${index + 1}',
-      style: const TextStyle(
-        fontSize: 12,
-        color: Colors.white,
-        fontWeight: FontWeight.bold,
-      ),
-    );
-
-    if (isCompleted) {
-      iconColor = activeGreen;
-      iconChild = const Icon(Icons.check, size: 14, color: Colors.white);
-    } else if (isActive) {
-      iconColor = Colors.blue;
-      iconChild = const SizedBox(
-        width: 12,
-        height: 12,
-        child: CircularProgressIndicator(
-          strokeWidth: 2,
-          valueColor: AlwaysStoppedAnimation(Colors.white),
-        ),
-      );
-    }
-
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Column(
-            children: [
-              Container(
-                width: 24,
-                height: 24,
-                decoration: BoxDecoration(
-                  color: iconColor,
-                  shape: BoxShape.circle,
-                ),
-                alignment: Alignment.center,
-                child: iconChild,
-              ),
-              if (!isLast)
-                Expanded(
-                  child: Container(
-                    width: 2,
-                    color: isCompleted ? activeGreen : borderClr,
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.bold,
-                    color: isActive ? textPrim : textSec,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  subtitle,
-                  style: TextStyle(fontSize: 12, color: textSec),
-                ),
-                const SizedBox(height: 20),
-              ],
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

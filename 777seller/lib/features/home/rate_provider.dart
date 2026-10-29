@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/network/api_client.dart';
+import '../../core/storage/hive_cache.dart';
 import '../auth/auth_provider.dart';
 
 class SettingsData {
@@ -15,7 +16,7 @@ class SettingsData {
   final String? error;
 
   SettingsData({
-    this.exchangeRate = 88.5,
+    this.exchangeRate = 92.50,
     this.wallets = const {},
     this.hawalaChannel = 'telegram',
     this.hawalaTelegramHandle = 'G_777_hawala_desk',
@@ -52,7 +53,11 @@ class SettingsNotifier extends StateNotifier<SettingsData> {
   final ApiClient _apiClient;
   Timer? _pollingTimer;
 
-  SettingsNotifier(this._apiClient) : super(SettingsData()) {
+  SettingsNotifier(this._apiClient)
+      : super(SettingsData(
+          exchangeRate: HiveCache.getCachedExchangeRate(92.50),
+          wallets: HiveCache.getCachedWallets(),
+        )) {
     fetchSettings();
     startPolling();
   }
@@ -74,7 +79,7 @@ class SettingsNotifier extends StateNotifier<SettingsData> {
       debugPrint('[RateProvider] Got settings response: ${response.statusCode}, ${response.data}');
       if (response.statusCode == 200 && response.data != null) {
         final rate =
-            (response.data['exchangeRate'] as num?)?.toDouble() ?? 88.5;
+            (response.data['exchangeRate'] as num?)?.toDouble() ?? 92.50;
         final rawWallets = response.data['wallets'];
         Map<String, String> wallets = {};
         if (rawWallets is Map) {
@@ -84,6 +89,10 @@ class SettingsNotifier extends StateNotifier<SettingsData> {
         final hawalaTg = response.data['hawalaTelegramHandle'] as String? ?? 'G_777_hawala_desk';
         final hawalaWa = response.data['hawalaWhatsappNumber'] as String? ?? '+919876543210';
         final hawalaMin = (response.data['hawalaMinLimit'] as num?)?.toDouble() ?? 2000.0;
+
+        // Persist to local disk cache immediately
+        HiveCache.cacheExchangeRate(rate);
+        HiveCache.cacheWallets(wallets);
 
         state = SettingsData(
           exchangeRate: rate,

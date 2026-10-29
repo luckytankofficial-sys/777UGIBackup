@@ -22,7 +22,9 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
   List<TransactionModel> _applyFilters(List<TransactionModel> list) {
     var filtered = List<TransactionModel>.from(list);
     if (_selectedStatusFilter != 'all') {
-      filtered = filtered.where((tx) => _selectedStatusFilter == 'paid' ? (tx.status == 'paid' || tx.payout?.status == 'paid') : tx.status.toLowerCase() == _selectedStatusFilter).toList();
+      filtered = filtered.where((tx) => _selectedStatusFilter == 'paid'
+          ? (tx.status == 'paid' || tx.status == 'approved' || tx.payout?.status == 'paid')
+          : tx.status.toLowerCase() == _selectedStatusFilter).toList();
     }
     if (_selectedDateFilter != 'all') {
       final now = DateTime.now();

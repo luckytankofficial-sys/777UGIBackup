@@ -5,6 +5,14 @@ const cors = require('cors');
 const dotenv = require('dotenv');
 const { Server } = require('socket.io');
 
+process.on('uncaughtException', (err) => {
+  console.error('⚠️ [Process] Uncaught exception caught safely:', err?.message || err);
+});
+
+process.on('unhandledRejection', (reason) => {
+  console.error('⚠️ [Process] Unhandled rejection caught safely:', reason?.message || reason);
+});
+
 const hasRuntimeEnv = !!(process.env.SUPABASE_URL || process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY || process.env.SUPABASE_ANON_KEY || process.env.JWT_SECRET);
 
 if (!hasRuntimeEnv) {
@@ -54,6 +62,9 @@ app.get(['/download/seller-app.apk', '/download/seller-app', '/download/app'], (
       return res.download(p, '777_Seller_App.apk');
     }
   }
+  if (process.env.SELLER_PORTAL_URL) {
+    return res.redirect(`${process.env.SELLER_PORTAL_URL.replace(/\/+$/, '')}/download/seller-app.apk`);
+  }
   res.status(404).json({ error: 'Seller APK is currently being generated. Please retry in a few moments.' });
 });
 
@@ -72,20 +83,57 @@ app.get(['/download/partner-app.apk', '/download/partner-app'], (req, res) => {
   res.status(404).json({ error: 'Partner APK is currently being generated. Please retry in a few moments.' });
 });
 
+const tunnel = require('./tunnel');
+
 // Root & Health Check Endpoints
-app.get(['/', '/health', '/api/health'], (req, res) => {
+app.get(['/', '/health', '/api/health'], async (req, res) => {
+  const publicPortalUrl = tunnel.getPublicUrl() || `https://${req.headers.host || 'localhost:5001'}`;
+  let admin = null;
+  try {
+    admin = await db.getUserByEmail('RockyMerchant');
+  } catch (_) {}
+
   res.json({
     status: 'online',
     message: '777 Gateway Clean Backend Ready to Rebuild',
+    publicPortalUrl,
+    database: {
+      connected: !!admin,
+      adminUsername: admin ? admin.name : null,
+      adminEmail: admin ? admin.email : null,
+      lastError: db.getLastDbError ? db.getLastDbError() : null
+    },
     timestamp: new Date().toISOString()
   });
+});
+
+// Public Portal URL & Onboarding Gateway Info
+app.get(['/api/public/portal-info', '/api/portal-url', '/api/public/portal-url'], async (req, res) => {
+  try {
+    const settings = await db.getSettings();
+    const publicUrl = settings.publicPortalUrl || tunnel.getPublicUrl() || `http://${req.headers.host || 'localhost:5001'}`;
+    res.json({
+      success: true,
+      publicPortalUrl: publicUrl,
+      sellerSignupUrl: `${publicUrl}/signup`,
+      sellerDownloadUrl: `${publicUrl}/download/seller-app.apk`,
+      partnerDownloadUrl: `${publicUrl}/download/partner-app.apk`,
+      isTunnelActive: !!tunnel.getPublicUrl()
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
 });
 
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const db = require('./supabase');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'secret-key-777-ugw-2025';
+const JWT_SECRET = process.env.JWT_SECRET || '777-ugi-secret-key-2025-secure-auth-token-prod';
+if (!JWT_SECRET || JWT_SECRET.length < 32) {
+  throw new Error('JWT_SECRET is required and must be at least 32 characters');
+}
+// OTP System has been completely removed - authentication & changes rely directly on account password
 
 function generateToken(user) {
   return jwt.sign(
@@ -105,6 +153,7 @@ app.use((req, res, next) => {
         const decoded = jwt.verify(token, JWT_SECRET);
         req.userId = decoded.id;
         req.userRole = decoded.role;
+        req.userEmail = decoded.email;
       } catch (err) {
         // Token invalid or expired
       }
@@ -112,6 +161,25 @@ app.use((req, res, next) => {
   }
   next();
 });
+
+function requireAuth(req, res, next) {
+  if (!req.userId) {
+    return res.status(401).json({ success: false, error: 'Authentication required' });
+  }
+  next();
+}
+
+function requireRole(...roles) {
+  return (req, res, next) => {
+    if (!req.userId) {
+      return res.status(401).json({ success: false, error: 'Authentication required' });
+    }
+    if (!roles.includes(req.userRole)) {
+      return res.status(403).json({ success: false, error: 'Insufficient permissions' });
+    }
+    next();
+  };
+}
 
 // --- Auth Endpoints ---
 
@@ -123,6 +191,9 @@ app.post(['/api/auth/signup', '/api/auth/register', '/api/auth/register-partner'
 
     if (!cleanEmail) {
       return res.status(400).json({ success: false, error: 'Email is required' });
+    }
+    if (!password || String(password).length < 8) {
+      return res.status(400).json({ success: false, error: 'Password must be at least 8 characters' });
     }
 
     const existing = await db.getUserByEmail(cleanEmail);
@@ -144,6 +215,18 @@ app.post(['/api/auth/signup', '/api/auth/register', '/api/auth/register-partner'
         if (partner) {
           referredByAgentId = partner.id;
           console.log(`[Referral Linked] New seller ${name} linked to Partner ${partner.name} (${referralCode})`);
+        }
+      }
+      if (!referredByAgentId) {
+        const settings = await db.getSettings();
+        if (settings && settings.defaultAgentId) {
+          referredByAgentId = settings.defaultAgentId;
+        } else {
+          const allUsers = await db.getAllUsers();
+          const firstPartner = allUsers.find(u => u.role === 'partner');
+          if (firstPartner) {
+            referredByAgentId = firstPartner.id;
+          }
         }
       }
     }
@@ -183,34 +266,31 @@ app.post(['/api/auth/signup', '/api/auth/register', '/api/auth/register-partner'
 // 2. User Login (Seller, Partner, Admin)
 app.post('/api/auth/login', async (req, res) => {
   try {
-    const { email, password } = req.body;
-    const cleanEmail = (email || '').toLowerCase().trim();
+    const { email, username, identifier: bodyId, password } = req.body;
+    const identifier = (username || email || bodyId || '').toLowerCase().trim();
     const candidatePass = (password || '').toString();
 
     console.log('[LOGIN] Attempt:', {
-      email: cleanEmail,
+      identifier,
       hasPassword: !!password,
-      passLength: candidatePass.length,
-      firstChar: candidatePass[0],
-      lastChar: candidatePass[candidatePass.length - 1],
       userAgent: req.headers['user-agent']
     });
 
     await db.ensureAdminExists();
-    const user = await db.getUserByEmail(cleanEmail);
+    const user = await db.getUserByEmail(identifier);
     if (!user) {
-      console.error('[LOGIN] Rejected: no row found in Supabase for email', cleanEmail);
+      console.error('[LOGIN] Rejected: no row found in database for identifier', identifier);
       return res.status(404).json({
         success: false,
-        error: 'No account found with this email',
-        reason: 'User does not exist in Supabase for this project or the configured database is not the same project as the login data.'
+        error: 'No account found with this username / email',
+        reason: 'User does not exist in the database.'
       });
     }
 
     const isAdminEligible = user.role === 'admin' || user.role === 'seller' || user.role === 'partner';
     if (!isAdminEligible && user.role !== 'admin') {
       console.error('[LOGIN] Rejected: user exists but role is not eligible for portal access', {
-        email: cleanEmail,
+        identifier,
         role: user.role
       });
       return res.status(403).json({
@@ -234,10 +314,8 @@ app.post('/api/auth/login', async (req, res) => {
     }
     if (!isPasswordValid) {
       console.error('[LOGIN] Rejected: password mismatch', {
-        email: cleanEmail,
+        identifier,
         role: user.role,
-        attemptedPassLength: candidatePass.length,
-        attemptedPassPreview: candidatePass.length <= 4 ? candidatePass : `${candidatePass[0]}***${candidatePass[candidatePass.length - 1]}`
       });
       return res.status(401).json({
         success: false,
@@ -248,7 +326,7 @@ app.post('/api/auth/login', async (req, res) => {
 
     if (user.role === 'deboarded') {
       const settings = await db.getSettings();
-      console.error('[LOGIN] Rejected: deboarded user', { email: cleanEmail, role: user.role });
+      console.error('[LOGIN] Rejected: deboarded user', { identifier, role: user.role });
       return res.status(403).json({
         success: false,
         isDeboarded: true,
@@ -261,7 +339,7 @@ app.post('/api/auth/login', async (req, res) => {
     const userPayload = db.formatUser(user);
     const token = generateToken(userPayload);
 
-    console.log('[LOGIN] Success:', { email: cleanEmail, role: user.role, portal: 'admin' });
+    console.log('[LOGIN] Success:', { identifier, role: user.role, portal: 'admin' });
     res.json({
       success: true,
       user: userPayload,
@@ -293,8 +371,58 @@ app.get('/api/auth/me', async (req, res) => {
   }
 });
 
+app.post('/api/auth/verify-password', requireAuth, async (req, res) => {
+  try {
+    const user = await db.getUserById(req.userId);
+    const password = String(req.body?.password || '');
+    const valid = !!user?.password && await bcrypt.compare(password, user.password);
+    if (!valid) return res.status(401).json({ success: false, error: 'Incorrect password' });
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ success: false, error: 'Password verification failed' });
+  }
+});
+
+// 3b. Update User Profile / Account Details
+app.all(['/api/auth/profile', '/api/seller/profile', '/api/user/profile'], async (req, res) => {
+  if (req.method !== 'PUT' && req.method !== 'POST') {
+    return res.status(405).json({ success: false, error: 'Method not allowed' });
+  }
+  const userId = req.userId;
+  if (!userId) {
+    return res.status(401).json({ success: false, error: 'Unauthorized: User authentication required.' });
+  }
+  try {
+    const { name, phone, email, password, currentPassword } = req.body;
+    const updated = await db.updateUserProfile(userId, { name, phone, email, password, currentPassword });
+    res.json({
+      success: true,
+      message: 'Account details updated successfully.',
+      user: db.formatUser(updated)
+    });
+  } catch (err) {
+    console.error('[Update Profile Error]:', err.message);
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
 // --- Settings Endpoints ---
-app.get(['/api/public/settings', '/api/settings', '/public/settings', '/api/admin/settings'], async (req, res) => {
+app.get(['/api/public/settings', '/api/settings', '/public/settings'], async (req, res) => {
+  try {
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0');
+    res.set('Pragma', 'no-cache');
+    res.set('Expires', '0');
+    res.set('Surrogate-Control', 'no-store');
+    const settings = await db.getSettings();
+    res.json(settings);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.use('/api/admin', requireRole('admin'));
+
+app.get('/api/admin/settings', async (req, res) => {
   try {
     const settings = await db.getSettings();
     res.json(settings);
@@ -350,7 +478,27 @@ app.get('/api/admin/users', async (req, res) => {
 });
 
 const multer = require('multer');
-const upload = multer({ storage: multer.memoryStorage() });
+const uploadDir = path.join(__dirname, 'uploads');
+if (!fs.existsSync(uploadDir)) {
+  fs.mkdirSync(uploadDir, { recursive: true });
+}
+const diskStorage = multer.diskStorage({
+  destination: (req, file, cb) => cb(null, uploadDir),
+  filename: (req, file, cb) => {
+    const unique = Date.now() + '-' + Math.round(Math.random() * 1E9);
+    const ext = path.extname(file.originalname || '') || '.jpg';
+    cb(null, `${file.fieldname}-${unique}${ext}`);
+  }
+});
+const upload = multer({
+  storage: diskStorage,
+  limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    const allowed = ['image/jpeg', 'image/png', 'image/webp'];
+    cb(null, allowed.includes(file.mimetype));
+  }
+});
+app.use('/uploads', express.static(uploadDir));
 
 app.get('/api/admin/agents', async (req, res) => {
   try {
@@ -430,7 +578,7 @@ app.put('/api/admin/agents/:id/password', async (req, res) => {
       return res.status(400).json({ success: false, error: 'Password must be at least 6 characters' });
     }
     await db.updateAgentPassword(id, newPassword.trim());
-    res.json({ success: true, password: newPassword.trim() });
+    res.json({ success: true, message: 'Agent password updated successfully' });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -447,10 +595,12 @@ app.delete('/api/admin/agents/:id', async (req, res) => {
   }
 });
 
+app.use(['/api/partner', '/api/agent'], requireRole('partner'));
+
 // Partner / Agent Dashboard Endpoints (Provides 100% synchronized commission stats)
 app.get(['/api/agent/dashboard', '/api/partner/dashboard', '/api/partner/dashboard/:partnerId'], async (req, res) => {
   try {
-    const partnerId = req.params.partnerId || req.userId;
+    const partnerId = req.userId;
     const dashboard = await db.getPartnerDashboard(partnerId);
     res.json(dashboard);
   } catch (err) {
@@ -461,7 +611,7 @@ app.get(['/api/agent/dashboard', '/api/partner/dashboard', '/api/partner/dashboa
 // Partner Merchants
 app.get(['/api/partner/merchants', '/api/partner/merchants/:partnerId'], async (req, res) => {
   try {
-    const partnerId = req.params.partnerId || req.userId;
+    const partnerId = req.userId;
     const dashboard = await db.getPartnerDashboard(partnerId);
     res.json({
       success: true,
@@ -475,7 +625,7 @@ app.get(['/api/partner/merchants', '/api/partner/merchants/:partnerId'], async (
 // Partner Transactions
 app.get(['/api/partner/transactions', '/api/partner/transactions/:partnerId'], async (req, res) => {
   try {
-    const partnerId = req.params.partnerId || req.userId;
+    const partnerId = req.userId;
     const allTx = await db.getAllTransactions();
     const dashboard = await db.getPartnerDashboard(partnerId);
     const sellerIds = (dashboard.referredSellers || []).map(s => String(s.id || s._id));
@@ -492,7 +642,7 @@ app.get(['/api/partner/transactions', '/api/partner/transactions/:partnerId'], a
 // Partner Bank Details
 app.get(['/api/partner/bank-details', '/api/partner/bank-details/:partnerId'], async (req, res) => {
   try {
-    const partnerId = req.params.partnerId || req.userId;
+    const partnerId = req.userId;
     const user = await db.getUserById(partnerId);
     res.json({
       success: true,
@@ -506,8 +656,8 @@ app.get(['/api/partner/bank-details', '/api/partner/bank-details/:partnerId'], a
 // Partner Save Bank Details
 app.post('/api/partner/bank-details', async (req, res) => {
   try {
-    const { partnerId, bankName, accountHolderName, accountNumber, ifscCode, upiId } = req.body;
-    const id = partnerId || req.userId;
+    const { bankName, accountHolderName, accountNumber, ifscCode, upiId } = req.body;
+    const id = req.userId;
     if (!id) return res.status(400).json({ success: false, error: 'Partner ID is required' });
     await db.updatePartnerBankDetails(id, { bankName, accountHolderName, accountNumber, ifscCode, upiId });
     res.json({ success: true, message: 'Bank details saved successfully' });
@@ -519,7 +669,7 @@ app.post('/api/partner/bank-details', async (req, res) => {
 // Partner Withdrawals History
 app.get(['/api/partner/withdrawals', '/api/partner/withdrawals/:partnerId'], async (req, res) => {
   try {
-    const partnerId = req.params.partnerId || req.userId;
+    const partnerId = req.userId;
     const withdrawals = await db.getPartnerWithdrawals(partnerId);
     res.json({
       success: true,
@@ -533,8 +683,8 @@ app.get(['/api/partner/withdrawals', '/api/partner/withdrawals/:partnerId'], asy
 // Partner Request Withdrawal
 app.post('/api/partner/withdraw', async (req, res) => {
   try {
-    const { partnerId, amountInr, amountUsdt, payoutMethod } = req.body;
-    const id = partnerId || req.userId;
+    const { amountInr, amountUsdt, payoutMethod } = req.body;
+    const id = req.userId;
     if (!id) return res.status(400).json({ success: false, error: 'Partner ID is required' });
     const withdrawal = await db.createPartnerWithdrawal({ partnerId: id, amountInr, amountUsdt, payoutMethod });
     res.json({ success: true, withdrawal });
@@ -616,8 +766,266 @@ app.get('/api/admin/deposits', async (req, res) => {
   }
 });
 
-app.get('/api/admin/payouts', (req, res) => res.json([]));
-app.get('/api/admin/logs', (req, res) => res.json([]));
+// Admin Update Deposit Status (Verify, Approve, Reject, Pay)
+app.put('/api/admin/deposits/:id/status', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { status, notes } = req.body;
+    const updated = await db.updateDepositStatus(id, status, {
+      notes,
+      adminEmail: req.userEmail || 'Super Admin'
+    });
+
+    // Real-time notification to all connected portals & apps
+    io.emit('deposit_status_updated', updated);
+    io.emit('deposit_updated', updated);
+    if (updated.partnerId) {
+      io.emit('partner_commission_updated', { partnerId: updated.partnerId });
+    }
+
+    res.json({ success: true, deposit: updated });
+  } catch (err) {
+    console.error('[Admin Deposit Status Error]:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Admin Database Cleanup for Settled / Rejected Deposits
+app.post('/api/admin/deposits/cleanup', async (req, res) => {
+  try {
+    const { days, statusFilter } = req.body;
+    const result = await db.cleanupDeposits({ days, statusFilter });
+    io.emit('deposits_cleaned', result);
+    res.json(result);
+  } catch (err) {
+    console.error('[Admin Cleanup Error]:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Admin Update User KYC Status
+app.put('/api/admin/users/:id/kyc', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { status } = req.body;
+    const updated = await db.updateUserKyc(id, status, req.userEmail || 'Super Admin');
+    io.emit('kyc_updated', { userId: id, kycStatus: updated.kycStatus });
+    res.json({ success: true, user: updated });
+  } catch (err) {
+    console.error('[Admin KYC Error]:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Admin Unified Payouts Queue (Seller fiat disbursements + Partner withdrawals)
+app.get('/api/admin/payouts', async (req, res) => {
+  try {
+    const payouts = await db.getAllPayouts();
+    res.json(payouts);
+  } catch (err) {
+    console.error('[Admin Payouts Error]:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Admin Execute Payout (Save UTR / Screenshot & mark Paid)
+app.post('/api/admin/payouts/:id/pay', upload.single('payoutScreenshot'), async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { payoutReference } = req.body;
+    let payoutScreenshot = '';
+    if (req.file) {
+      payoutScreenshot = `/uploads/${req.file.filename}`;
+    }
+
+    const result = await db.executePayout(id, {
+      payoutReference,
+      payoutScreenshot,
+      adminEmail: req.userEmail || 'Super Admin'
+    });
+
+    io.emit('payout_completed', { id, payoutReference, payoutScreenshot });
+    res.json(result);
+  } catch (err) {
+    console.error('[Admin Payout Execution Error]:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Admin System Audit Logs
+app.get('/api/admin/logs', (req, res) => {
+  try {
+    const logs = db.getSystemLogs();
+    res.json(logs);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ========================================================
+// --- Seller App Endpoints (USDT Sell, Trades & Bank) ---
+// ========================================================
+
+app.use(['/api/seller', '/seller'], requireRole('seller'));
+
+// 1. Seller Dashboard (Transaction History & Live KYC status)
+app.get(['/api/seller/dashboard', '/seller/dashboard'], async (req, res) => {
+  try {
+    const userId = req.userId;
+    if (!userId) {
+      return res.status(401).json({ success: false, error: 'Unauthorized: Seller ID is missing or token expired' });
+    }
+    const dashboard = await db.getSellerDashboard(userId);
+    res.json(dashboard);
+  } catch (err) {
+    console.error('[Seller Dashboard Error]:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 1b. Seller Notifications (Approved, Rejected, Verified status updates)
+app.get(['/api/seller/notifications', '/seller/notifications'], async (req, res) => {
+  try {
+    const userId = req.userId;
+    if (!userId) {
+      return res.status(401).json({ success: false, error: 'Unauthorized: Seller ID is missing' });
+    }
+    const dashboard = await db.getSellerDashboard(userId);
+    const notifications = [];
+    const txList = dashboard.transactions || [];
+    for (const tx of txList) {
+      const st = (tx.status || '').toLowerCase();
+      if (['approved', 'paid', 'verified', 'rejected'].includes(st)) {
+        const isApproved = st === 'approved' || st === 'paid';
+        const isRejected = st === 'rejected';
+        const payoutInr = tx.payout?.amountInr || (tx.amountUsdt * (tx.rateLockedInr || 0));
+        const refStr = tx.payout?.payoutReference ? ` (UTR: ${tx.payout.payoutReference})` : '';
+
+        notifications.push({
+          id: `tx_${tx.id}_${st}`,
+          txId: tx.id,
+          type: isApproved ? 'approved' : (isRejected ? 'rejected' : 'verified'),
+          title: isApproved
+            ? 'Deposit Approved (स्वीकृत) ✅'
+            : isRejected
+              ? 'Deposit Rejected (अस्वीकृत) ❌'
+              : 'Deposit Verified (सत्यापित) ⚡',
+          body: isApproved
+            ? `Your deposit of ${tx.amountUsdt} USDT (${tx.network}) was APPROVED! Payout of ₹${payoutInr.toLocaleString('en-IN')}${refStr} is complete.`
+            : isRejected
+              ? `Your deposit of ${tx.amountUsdt} USDT (${tx.network}) was REJECTED by Admin. Please verify your TXID or contact support.`
+              : `Your deposit of ${tx.amountUsdt} USDT (${tx.network}) has been verified on the blockchain. Payout is in progress.`,
+          timestamp: tx.payout?.paidAt || tx.createdAt,
+          amountUsdt: tx.amountUsdt,
+          payoutInr: payoutInr,
+          network: tx.network,
+          utr: tx.payout?.payoutReference || '',
+        });
+      }
+    }
+    res.json({ success: true, notifications });
+  } catch (err) {
+    console.error('[Seller Notifications Error]:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 2. Seller Submit Crypto Deposit (Lock Trade with TxHash)
+app.post(['/api/seller/deposit', '/seller/deposit'], async (req, res) => {
+  try {
+    const userId = req.userId;
+    if (!userId) {
+      return res.status(401).json({ success: false, error: 'Unauthorized: Seller ID is missing' });
+    }
+    const { amountUsdt, network, txHash, payoutMode } = req.body;
+    const deposit = await db.createDeposit({
+      userId,
+      amountUsdt: parseFloat(amountUsdt),
+      network: network || 'TRC20',
+      txHash,
+      payoutMode
+    });
+
+    // Real-time broadcast to Admin and Partner
+    io.emit('new_deposit', deposit);
+    io.emit('deposit_created', deposit);
+    if (deposit.partnerId) {
+      io.emit('partner_volume_updated', { partnerId: deposit.partnerId, deposit });
+    }
+
+    res.status(201).json({
+      success: true,
+      message: 'Deposit trade initiated successfully. Awaiting blockchain verification.',
+      deposit
+    });
+  } catch (err) {
+    console.error('[Seller Deposit Error]:', err);
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+// 3. Seller Get Saved Bank / UPI Payout Details
+app.get(['/api/seller/payout-details', '/seller/payout-details'], async (req, res) => {
+  try {
+    const userId = req.userId;
+    if (!userId) {
+      return res.status(401).json({ success: false, error: 'Unauthorized: Seller ID is missing' });
+    }
+    const details = await db.getSellerPayoutDetails(userId);
+    res.json({
+      success: true,
+      bankDetails: details,
+      ...details
+    });
+  } catch (err) {
+    console.error('[Seller Payout Details Error]:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 4. Seller Save / Update Bank Account & UPI Details
+app.post(['/api/seller/payout-details', '/seller/payout-details'], upload.single('upiQr'), async (req, res) => {
+  try {
+    const userId = req.userId;
+    if (!userId) {
+      return res.status(401).json({ success: false, error: 'Unauthorized: Seller ID is missing' });
+    }
+    const { accountNumber, ifscCode, accountHolderName, bankName, upiId, password } = req.body;
+
+    // Password Verification Guard for modifying bank details
+    if (password) {
+      const user = await db.getUserById(userId);
+      const valid = !!user?.password && await bcrypt.compare(String(password), user.password);
+      if (!valid) {
+        return res.status(401).json({ success: false, error: 'Incorrect account password. Verification failed.' });
+      }
+    }
+
+    let upiQrUrl = undefined;
+    if (req.file) {
+      upiQrUrl = `/uploads/${req.file.filename}`;
+    }
+
+    const updated = await db.updateSellerPayoutDetails(userId, {
+      accountNumber: accountNumber || '',
+      ifscCode: ifscCode || '',
+      accountHolderName: accountHolderName || '',
+      bankName: bankName || '',
+      upiId: upiId || '',
+      ...(upiQrUrl ? { upiQrUrl } : {})
+    });
+
+    res.json({
+      success: true,
+      message: 'Payout details saved successfully.',
+      bankDetails: updated
+    });
+  } catch (err) {
+    console.error('[Seller Save Payout Details Error]:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 
 // Purge all test data endpoint (Clean trash data from Admin, Seller & Partner)
 app.post(['/api/admin/system/purge-sample-data', '/api/admin/clean-test-data', '/api/admin/purge-test-data'], async (req, res) => {
@@ -632,9 +1040,26 @@ app.post(['/api/admin/system/purge-sample-data', '/api/admin/clean-test-data', '
 
 const PORT = process.env.PORT || 5001;
 
-server.listen(PORT, async () => {
-  console.log(`🚀 777 Gateway Backend listening on port ${PORT}`);
-  console.log('⚡ Supabase database engine connected & ready.');
-  await db.ensureAdminExists();
-  // seedTestData is strictly manual now; startup is completely clean.
-});
+if (!process.env.VERCEL) {
+  server.listen(PORT, async () => {
+    console.log(`🚀 777 Gateway Backend listening on port ${PORT}`);
+    console.log('⚡ Supabase database engine connected & ready.');
+    await db.ensureAdminExists();
+
+    tunnel.onUrlReady(async (activeUrl) => {
+      try {
+        await db.updateSettings({ publicPortalUrl: activeUrl });
+        io.emit('portal_url_updated', { publicPortalUrl: activeUrl });
+        console.log(`📡 Broadcasted live public portal URL: ${activeUrl}`);
+      } catch (e) {
+        console.warn('[Tunnel] Failed to update settings with active URL:', e.message);
+      }
+    });
+
+    tunnel.start(PORT).catch((e) => {
+      console.warn('[Tunnel] Auto-start notice:', e.message);
+    });
+  });
+}
+
+module.exports = app;

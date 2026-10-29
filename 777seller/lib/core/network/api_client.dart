@@ -87,7 +87,7 @@ class ApiClient {
     _setupCertificatePinning();
   }
 
-  // Simulated silent refresh (backend has single 7d token, so we return true if we have a refresh token)
+  // Backend currently issues access tokens only; refresh is unavailable.
   Future<bool> _attemptTokenRefresh() async {
     final refreshToken = await _secureStorage.getRefreshToken();
     if (refreshToken == null) return false;
@@ -99,11 +99,6 @@ class ApiClient {
       // final newRefresh = response.data['refreshToken'];
       // await _secureStorage.saveTokens(accessToken: newAccess, refreshToken: newRefresh);
       
-      // Since backend doesn't support refresh natively, we'll simulate:
-      if (refreshToken == 'valid_mock_refresh_token') {
-        // Just keep the current access token alive or return true
-        return true;
-      }
       return false;
     } catch (e) {
       return false;

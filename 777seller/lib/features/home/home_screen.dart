@@ -491,27 +491,42 @@ class HomeScreen extends ConsumerWidget {
                               ),
                             ],
                           ),
-                          const SizedBox(height: 8),
-                          TextField(
-                            controller: amountController,
-                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-                            decoration: InputDecoration(
-                              suffixText: 'USDT',
-                              suffixStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                              filled: false,
-                              border: InputBorder.none,
-                              hintText: 'Enter USDT',
-                              contentPadding: EdgeInsets.zero,
+                          const SizedBox(height: 10),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.05),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.12),
+                                width: 1,
+                              ),
                             ),
-                            onChanged: (val) {
-                              setModalState(() {
-                                // If Hawala was selected and new amount falls below minimum, reset to BANK
-                                if (selectedMode == 'HAWALA' && !isHawalaEligible) {
-                                  selectedMode = 'BANK';
-                                }
-                              });
-                            },
+                            child: TextField(
+                              controller: amountController,
+                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+                              decoration: const InputDecoration(
+                                suffixText: 'USDT',
+                                suffixStyle: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 16,
+                                  color: Color(0xFF00E676),
+                                ),
+                                filled: false,
+                                border: InputBorder.none,
+                                hintText: 'Enter USDT',
+                                contentPadding: EdgeInsets.symmetric(horizontal: 2, vertical: 8),
+                              ),
+                              onChanged: (val) {
+                                setModalState(() {
+                                  // If Hawala was selected and new amount falls below minimum, reset to BANK
+                                  if (selectedMode == 'HAWALA' && !isHawalaEligible) {
+                                    selectedMode = 'BANK';
+                                  }
+                                });
+                              },
+                            ),
                           ),
                           const Divider(height: 16),
                           Row(
@@ -591,22 +606,21 @@ class HomeScreen extends ConsumerWidget {
 
                     const SizedBox(height: 10),
 
-                    // Option 3: Hawala / Cash Pickup (OTC) with Admin Minimum Rule
+                    // Option 3: Hawala / Cash Pickup with Admin Minimum Rule
                     _buildModeTile(
-                      title: 'Hawala Cash Pickup (OTC)',
+                      title: 'Hawala Cash Pickup',
                       subtitle: isHawalaEligible
-                          ? 'Cash counter pickup available. Admin limit of ${hawalaMin.toInt()} USDT met.'
-                          : 'Admin Rule: Minimum order is ${hawalaMin.toInt()} USDT. Locked for lower orders.',
+                          ? 'Hawala is Allowed (Minimum ${hawalaMin.toInt()} USDT)'
+                          : 'Hawala is Allowed for ${hawalaMin.toInt()}+ USDT orders.',
                       badge: isHawalaEligible
-                          ? 'Admin Min: ${hawalaMin.toInt()} USDT (Met)'
-                          : 'Admin Min: ${hawalaMin.toInt()} USDT (Locked)',
-                      badgeColor: isHawalaEligible ? Colors.green : Colors.redAccent,
+                          ? 'Min: ${hawalaMin.toInt()} USDT'
+                          : 'Min: ${hawalaMin.toInt()} USDT',
+                      badgeColor: isHawalaEligible ? Colors.green : Colors.amber.shade700,
                       icon: isHawalaEligible ? Icons.handshake_rounded : Icons.lock_outline_rounded,
                       isSelected: selectedMode == 'HAWALA',
                       isEnabled: isHawalaEligible,
                       onTap: () {
                         if (!isHawalaEligible) {
-                          // "us se neeche Hawala ka button kaam hi naa kare"
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
                               backgroundColor: Colors.red.shade900,
@@ -617,7 +631,7 @@ class HomeScreen extends ConsumerWidget {
                                   const SizedBox(width: 10),
                                   Expanded(
                                     child: Text(
-                                      'Hawala Cash Pickup requires a minimum of ${hawalaMin.toInt()} USDT set by Admin. Current quantity is ${enteredAmount.toInt()} USDT.',
+                                      'Hawala is Allowed for minimum ${hawalaMin.toInt()} USDT set by Admin. Current quantity is ${enteredAmount.toInt()} USDT.',
                                       style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
                                     ),
                                   ),
@@ -715,27 +729,31 @@ class HomeScreen extends ConsumerWidget {
     String? label,
   }) {
     final isSelected = controller.text.trim() == amount;
-    return InkWell(
-      onTap: () {
-        controller.text = amount;
-        setModalState(() {});
-      },
+    return Material(
+      color: isSelected ? const Color(0xFF138808).withValues(alpha: 0.25) : Colors.white.withValues(alpha: 0.05),
       borderRadius: BorderRadius.circular(10),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: isSelected ? const Color(0xFF138808).withValues(alpha: 0.25) : Colors.white.withValues(alpha: 0.05),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: isSelected ? const Color(0xFF138808) : Colors.white.withValues(alpha: 0.12),
+      child: InkWell(
+        onTap: () {
+          controller.text = amount;
+          setModalState(() {});
+        },
+        borderRadius: BorderRadius.circular(10),
+        splashColor: const Color(0xFF138808).withValues(alpha: 0.3),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: isSelected ? const Color(0xFF138808) : Colors.white.withValues(alpha: 0.12),
+            ),
           ),
-        ),
-        child: Text(
-          label ?? '$amount USDT',
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-            color: isSelected ? Colors.greenAccent : Colors.white70,
+          child: Text(
+            label ?? '$amount USDT',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+              color: isSelected ? Colors.greenAccent : Colors.white70,
+            ),
           ),
         ),
       ),
@@ -752,24 +770,28 @@ class HomeScreen extends ConsumerWidget {
     required bool isEnabled,
     required VoidCallback onTap,
   }) {
-    return InkWell(
-      onTap: onTap,
+    final bgColor = isEnabled
+        ? (isSelected ? const Color(0xFF138808).withValues(alpha: 0.12) : Colors.white.withValues(alpha: 0.03))
+        : Colors.red.shade900.withValues(alpha: 0.08);
+
+    return Material(
+      color: bgColor,
       borderRadius: BorderRadius.circular(16),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: isEnabled
-              ? (isSelected ? const Color(0xFF138808).withValues(alpha: 0.12) : Colors.white.withValues(alpha: 0.03))
-              : Colors.red.shade900.withValues(alpha: 0.08),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: isEnabled
-                ? (isSelected ? const Color(0xFF138808) : Colors.white.withValues(alpha: 0.1))
-                : Colors.red.shade800.withValues(alpha: 0.35),
-            width: isSelected ? 2 : 1,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        splashColor: isEnabled ? const Color(0xFF138808).withValues(alpha: 0.25) : Colors.red.withValues(alpha: 0.2),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: isEnabled
+                  ? (isSelected ? const Color(0xFF138808) : Colors.white.withValues(alpha: 0.1))
+                  : Colors.red.shade800.withValues(alpha: 0.35),
+              width: isSelected ? 2 : 1,
+            ),
           ),
-        ),
         child: Row(
           children: [
             Container(
@@ -839,8 +861,9 @@ class HomeScreen extends ConsumerWidget {
           ],
         ),
       ),
-    );
-  }
+    ),
+  );
+}
 
   Widget _buildStatsGrid(BuildContext context, TransactionsState txState) {
     final completedCount = txState.transactions.where((tx) => tx.status == 'paid' || tx.payout?.status == 'paid').length;

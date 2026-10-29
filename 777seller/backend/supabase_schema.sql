@@ -45,6 +45,13 @@ CREATE TABLE IF NOT EXISTS settings (
     updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
+-- Runtime settings used by the backend/admin panel.
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS public_portal_url TEXT DEFAULT '';
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS hawala_channel TEXT DEFAULT 'telegram';
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS hawala_telegram_handle TEXT DEFAULT 'G_777_hawala_desk';
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS hawala_whatsapp_number TEXT DEFAULT '+919876543210';
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS hawala_min_limit NUMERIC DEFAULT 2000;
+
 -- Insert initial settings row if not exists
 INSERT INTO settings (id, exchange_rate, partner_rate, selling_rate)
 VALUES (1, 92.5, 0.50, 93.5)
@@ -84,9 +91,8 @@ CREATE TABLE IF NOT EXISTS withdrawals (
 
 CREATE INDEX IF NOT EXISTS idx_withdrawals_partner_id ON withdrawals(partner_id);
 
--- 5. DISABLE RLS (Row Level Security) for Backend Access
--- Because backend connects via Service Key / Node server with controlled JWT auth
-ALTER TABLE users DISABLE ROW LEVEL SECURITY;
-ALTER TABLE settings DISABLE ROW LEVEL SECURITY;
-ALTER TABLE transactions DISABLE ROW LEVEL SECURITY;
-ALTER TABLE withdrawals DISABLE ROW LEVEL SECURITY;
+-- Keep RLS enabled. The backend uses the private PostgreSQL connection/service key.
+ALTER TABLE users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE transactions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE withdrawals ENABLE ROW LEVEL SECURITY;

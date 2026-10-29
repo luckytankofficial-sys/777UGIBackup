@@ -108,10 +108,42 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       ),
                     ),
                   ),
+                  const SizedBox(height: 12),
+                  Material(
+                    color: theme.colorScheme.primary.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(20),
+                    child: InkWell(
+                      onTap: () => context.push('/account-details'),
+                      borderRadius: BorderRadius.circular(20),
+                      splashColor: theme.colorScheme.primary.withValues(alpha: 0.25),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                        decoration: BoxDecoration(
+                          border: Border.all(color: theme.colorScheme.primary.withValues(alpha: 0.5)),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.edit_note_rounded, size: 16, color: theme.colorScheme.primary),
+                            const SizedBox(width: 6),
+                            Text(
+                              isHindi ? 'खाता विवरण देखें व बदलें' : 'View & Edit Account Details',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: theme.colorScheme.primary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
-            const SizedBox(height: 32),
+            const SizedBox(height: 28),
 
             // Settings List
             Card(
@@ -119,24 +151,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 children: [
                   _buildSettingTile(
                     context,
-                    icon: Icons.translate_rounded,
-                    title: isHindi ? 'भाषा (Language)' : 'Language',
-                    subtitle: isHindi ? 'वर्तमान: हिंदी' : 'Current: English',
-                    trailing: Switch(
-                      value: isHindi,
-                      onChanged: (val) => ref.read(localeProvider.notifier).toggleLocale(),
-                    ),
-                  ),
-                  const Divider(indent: 56),
-                  _buildSettingTile(
-                    context,
-                    icon: isDarkMode ? Icons.dark_mode_rounded : Icons.light_mode_rounded,
-                    title: isHindi ? 'डार्क थीम' : 'Dark Theme',
-                    subtitle: isDarkMode ? 'Dark mode ON' : 'Light mode ON',
-                    trailing: Switch(
-                      value: isDarkMode,
-                      onChanged: (val) => ref.read(themeModeProvider.notifier).toggleTheme(),
-                    ),
+                    icon: Icons.manage_accounts_rounded,
+                    title: isHindi ? 'खाता विवरण' : 'Account Details',
+                    subtitle: isHindi
+                        ? 'नाम, फ़ोन, सुरक्षा व बैंक विवरण देखें और बदलें'
+                        : 'View & change personal, security and bank details',
+                    onTap: () => context.push('/account-details'),
                   ),
                   const Divider(indent: 56),
                   _buildSettingTile(
@@ -145,6 +165,37 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     title: isHindi ? 'भुगतान विधि' : 'Payout Method',
                     subtitle: isHindi ? 'बैंक और UPI विवरण' : 'Bank & UPI details',
                     onTap: () => context.push('/bank-details'),
+                  ),
+                  const Divider(indent: 56),
+                  _buildSettingTile(
+                    context,
+                    icon: Icons.lock_reset_rounded,
+                    title: isHindi ? 'पासवर्ड बदलें' : 'Change Password',
+                    subtitle: isHindi ? 'लॉगिन पासवर्ड बदलें व सुरक्षित रखें' : 'Update login password & security',
+                    onTap: () => context.push('/account-details?expandPassword=true'),
+                  ),
+                  const Divider(indent: 56),
+                  _buildSettingTile(
+                    context,
+                    icon: Icons.translate_rounded,
+                    title: isHindi ? 'भाषा (Language)' : 'Language',
+                    subtitle: isHindi ? 'वर्तमान भाषा: हिंदी' : 'Current Language: English',
+                    onTap: () => ref.read(localeProvider.notifier).toggleLocale(),
+                    trailing: _buildLanguageToggle(context, isHindi),
+                  ),
+                  const Divider(indent: 56),
+                  _buildSettingTile(
+                    context,
+                    icon: isDarkMode ? Icons.dark_mode_rounded : Icons.light_mode_rounded,
+                    title: isHindi ? 'डार्क थीम' : 'Dark Theme',
+                    subtitle: isDarkMode ? 'Dark mode ON' : 'Light mode ON',
+                    onTap: () => ref.read(themeModeProvider.notifier).toggleTheme(),
+                    trailing: IgnorePointer(
+                      child: Switch(
+                        value: isDarkMode,
+                        onChanged: (_) {},
+                      ),
+                    ),
                   ),
                   const Divider(indent: 56),
                   _buildSettingTile(
@@ -159,16 +210,24 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             ),
             const SizedBox(height: 32),
 
-            OutlinedButton.icon(
-              onPressed: () async {
-                await ref.read(authProvider.notifier).logout();
-                if (context.mounted) context.go('/login');
-              },
-              icon: const Icon(Icons.logout_rounded, size: 18),
-              label: Text(isHindi ? 'लॉग आउट' : 'Sign Out'),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: theme.colorScheme.error,
-                side: BorderSide(color: theme.colorScheme.error),
+            SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: OutlinedButton.icon(
+                onPressed: () async {
+                  await ref.read(authProvider.notifier).logout();
+                  if (context.mounted) context.go('/login');
+                },
+                icon: const Icon(Icons.logout_rounded, size: 18),
+                label: Text(
+                  isHindi ? 'लॉग आउट' : 'Sign Out',
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                ),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: theme.colorScheme.error,
+                  side: BorderSide(color: theme.colorScheme.error.withValues(alpha: 0.6)),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
               ),
             ),
             const SizedBox(height: 24),
@@ -182,6 +241,57 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     );
   }
 
+  Widget _buildLanguageToggle(BuildContext context, bool isHindi) {
+    final theme = Theme.of(context);
+    final primary = theme.colorScheme.primary;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+      decoration: BoxDecoration(
+        color: primary.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: primary.withValues(alpha: 0.35), width: 1),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: !isHindi ? primary : Colors.transparent,
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Text(
+              'EN',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: !isHindi ? FontWeight.w900 : FontWeight.w600,
+                color: !isHindi ? Colors.black : Colors.grey,
+              ),
+            ),
+          ),
+          const SizedBox(width: 2),
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: isHindi ? primary : Colors.transparent,
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Text(
+              'हिं',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: isHindi ? FontWeight.w900 : FontWeight.w600,
+                color: isHindi ? Colors.black : Colors.grey,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildSettingTile(
     BuildContext context, {
     required IconData icon,
@@ -191,19 +301,24 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     VoidCallback? onTap,
   }) {
     final theme = Theme.of(context);
-    return ListTile(
-      onTap: onTap,
-      leading: Container(
-        padding: const EdgeInsets.all(8),
-        decoration: BoxDecoration(
-          color: theme.colorScheme.primary.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
+    return Material(
+      color: Colors.transparent,
+      child: ListTile(
+        onTap: onTap,
+        splashColor: theme.colorScheme.primary.withValues(alpha: 0.12),
+        hoverColor: theme.colorScheme.primary.withValues(alpha: 0.05),
+        leading: Container(
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: theme.colorScheme.primary.withValues(alpha: 0.1),
+            shape: BoxShape.circle,
+          ),
+          child: Icon(icon, color: theme.colorScheme.primary, size: 20),
         ),
-        child: Icon(icon, color: theme.colorScheme.primary, size: 20),
+        title: Text(title, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
+        subtitle: Text(subtitle, style: theme.textTheme.bodySmall?.copyWith(fontSize: 11)),
+        trailing: trailing ?? const Icon(Icons.chevron_right_rounded, size: 20),
       ),
-      title: Text(title, style: theme.textTheme.titleSmall),
-      subtitle: Text(subtitle, style: theme.textTheme.bodySmall),
-      trailing: trailing ?? const Icon(Icons.chevron_right_rounded, size: 20),
     );
   }
 }

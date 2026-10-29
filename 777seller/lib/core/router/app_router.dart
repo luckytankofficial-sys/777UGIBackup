@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../features/auth/auth_provider.dart';
 import '../../features/auth/login_screen.dart';
-import '../../features/auth/otp_screen.dart';
 import '../../features/auth/signup_screen.dart';
 import '../../features/auth/splash_screen.dart';
 import '../../features/home/home_screen.dart';
@@ -13,6 +12,7 @@ import '../../features/transactions/tracker_screen.dart';
 import '../../features/transactions/history_screen.dart';
 import '../../features/notifications/notifications_screen.dart';
 import '../../features/profile/profile_screen.dart';
+import '../../features/profile/account_details_screen.dart';
 
 import '../../features/home/main_shell_screen.dart';
 
@@ -25,6 +25,9 @@ class RouterNotifier extends ChangeNotifier {
     });
   }
 }
+
+final GlobalKey<ScaffoldMessengerState> rootScaffoldMessengerKey =
+    GlobalKey<ScaffoldMessengerState>();
 
 final routerNotifierProvider = Provider<RouterNotifier>((ref) {
   return RouterNotifier(ref);
@@ -46,10 +49,6 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const LoginScreen(),
       ),
       GoRoute(
-        path: '/otp',
-        builder: (context, state) => const OtpScreen(),
-      ),
-      GoRoute(
         path: '/signup',
         builder: (context, state) {
           final refCode = state.uri.queryParameters['ref'] ?? state.uri.queryParameters['referralCode'];
@@ -69,7 +68,11 @@ final routerProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: '/deposit',
-            builder: (context, state) => const DepositScreen(),
+            builder: (context, state) {
+              final mode = state.uri.queryParameters['mode'];
+              final amount = state.uri.queryParameters['amount'];
+              return DepositScreen(initialMode: mode, initialAmount: amount);
+            },
           ),
           GoRoute(
             path: '/history',
@@ -82,6 +85,13 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/profile',
             builder: (context, state) => const ProfileScreen(),
+          ),
+          GoRoute(
+            path: '/account-details',
+            builder: (context, state) {
+              final expandPassword = state.uri.queryParameters['expandPassword'] == 'true';
+              return AccountDetailsScreen(expandPassword: expandPassword);
+            },
           ),
         ],
       ),
@@ -104,7 +114,7 @@ final routerProvider = Provider<GoRouter>((ref) {
 
       final isLoggedIn = authState.user != null;
       final location = state.matchedLocation;
-      final isAuthRoute = location == '/login' || location == '/otp' || location == '/signup';
+      final isAuthRoute = location == '/login' || location == '/signup';
       final isSplash = location == '/splash';
 
       if (isSplash) {

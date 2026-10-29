@@ -291,9 +291,8 @@ class _BankDetailsScreenState extends ConsumerState<BankDetailsScreen> {
       setState(() {
         _selectedState = newState;
         _stateController.text = newState;
-        final districts = IndianGeography.statesAndDistricts[newState] ?? [];
-        _selectedDistrict = districts.isNotEmpty ? districts.first : null;
-        _districtController.text = _selectedDistrict ?? '';
+        _selectedDistrict = null;
+        _districtController.text = '';
       });
     }
   }
@@ -394,11 +393,11 @@ class _BankDetailsScreenState extends ConsumerState<BankDetailsScreen> {
     );
     _upiIdController = TextEditingController(text: state.upiId);
     _addressController = TextEditingController();
-    _districtController = TextEditingController(text: 'Jaipur');
-    _stateController = TextEditingController(text: 'Rajasthan');
+    _districtController = TextEditingController();
+    _stateController = TextEditingController();
     _hawalaTxHashController = TextEditingController();
-    _selectedState = 'Rajasthan';
-    _selectedDistrict = 'Jaipur';
+    _selectedState = null;
+    _selectedDistrict = null;
     _selectedBankName = 'State Bank of India';
 
     if (state.upiId.isNotEmpty && state.accountNumber.isEmpty) {

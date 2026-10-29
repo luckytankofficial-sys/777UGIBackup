@@ -74,7 +74,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        // Simple Logo without glass effect
+                        // Simple Logo
                         Center(
                           child: ClipRRect(
                             borderRadius: BorderRadius.circular(16),
@@ -350,4 +350,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       },
     );
   }
+
+
 }

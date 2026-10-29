@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:dio/dio.dart';
 import '../../core/network/api_client.dart';
 import '../auth/auth_provider.dart';
+import '../notifications/notifications_provider.dart';
 
 class TransactionModel {
   final String id;
@@ -116,6 +118,7 @@ class TransactionsState {
 class TransactionsNotifier extends StateNotifier<TransactionsState> {
   final ApiClient _apiClient;
   final Ref _ref;
+  Timer? _periodicTimer;
 
   TransactionsNotifier(this._apiClient, this._ref)
     : super(TransactionsState()) {
@@ -123,18 +126,38 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
     _ref.listen(authProvider, (previous, next) {
       if (next.user != null) {
         fetchDashboard();
+        _startPeriodicPolling();
       } else {
+        _periodicTimer?.cancel();
         state = TransactionsState();
       }
     });
 
     if (_ref.read(authProvider).user != null) {
       fetchDashboard();
+      _startPeriodicPolling();
     }
   }
 
-  Future<void> fetchDashboard() async {
-    state = state.copyWith(loading: true);
+  void _startPeriodicPolling() {
+    _periodicTimer?.cancel();
+    _periodicTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+      if (_ref.read(authProvider).user != null) {
+        fetchDashboard(silent: true);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _periodicTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> fetchDashboard({bool silent = false}) async {
+    if (!silent) {
+      state = state.copyWith(loading: true);
+    }
     try {
       final response = await _apiClient.dio.get('/api/seller/dashboard');
       if (response.statusCode == 200 && response.data != null) {
@@ -150,19 +173,25 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
         }
 
         // Calculate statistics
-        // Total USDT Sold = sum of verified/confirmed/paid deposits
+        // Total USDT Sold = sum of verified/confirmed/paid/approved deposits
         final totalUsdt = txList
             .where(
               (tx) =>
                   tx.status == 'verified' ||
                   tx.status == 'confirmed' ||
+                  tx.status == 'approved' ||
                   tx.status == 'paid',
             )
             .fold(0.0, (sum, tx) => sum + tx.amountUsdt);
 
         // Total INR Received = sum of paid payouts
         final totalInr = txList
-            .where((tx) => tx.payout?.status == 'paid')
+            .where(
+              (tx) =>
+                  tx.payout?.status == 'paid' ||
+                  tx.status == 'approved' ||
+                  tx.status == 'paid',
+            )
             .fold(0.0, (sum, tx) => sum + (tx.payout?.amountInr ?? 0.0));
 
         state = TransactionsState(
@@ -171,12 +200,19 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
           totalInrReceived: totalInr,
           loading: false,
         );
+
+        // Synchronize notification feed and trigger in-app alerts if approved or rejected!
+        _ref
+            .read(notificationsNotifierProvider.notifier)
+            .syncFromTransactions(txList);
       }
     } catch (e) {
-      state = state.copyWith(
-        loading: false,
-        error: 'Failed to load transaction history.',
-      );
+      if (!silent) {
+        state = state.copyWith(
+          loading: false,
+          error: 'Failed to load transaction history.',
+        );
+      }
     }
   }
 
@@ -185,16 +221,21 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
     required double amountUsdt,
     required String network,
     required String txHash,
+    String? payoutMode,
   }) async {
     state = state.copyWith(loading: true, error: null);
     try {
+      final dataMap = <String, dynamic>{
+        'amountUsdt': amountUsdt,
+        'network': network,
+        'txHash': txHash.trim(),
+      };
+      if (payoutMode != null) {
+        dataMap['payoutMode'] = payoutMode;
+      }
       final response = await _apiClient.dio.post(
         '/api/seller/deposit',
-        data: {
-          'amountUsdt': amountUsdt,
-          'network': network,
-          'txHash': txHash.trim(),
-        },
+        data: dataMap,
       );
 
       if (response.statusCode == 201 && response.data != null) {

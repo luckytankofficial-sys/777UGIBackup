@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../shared/widgets/app_scaffold.dart';
+import '../transactions/transactions_provider.dart';
 import 'notifications_provider.dart';
 
 class NotificationsScreen extends ConsumerWidget {
@@ -11,105 +14,402 @@ class NotificationsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final list = ref.watch(notificationsNotifierProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bgClr = isDark ? const Color(0xFF0B0F19) : const Color(0xFFF8F9FA);
-    final cardClr = isDark ? const Color(0xFF1E293B) : Colors.white;
-    final textPrim = isDark ? const Color(0xFFF8FAFC) : const Color(0xFF1E293B);
+
+    final bgClr = isDark ? const Color(0xFF0B0F19) : const Color(0xFFF4F6F9);
+    final cardClr = isDark ? const Color(0xFF161F30) : Colors.white;
+    final textPrim = isDark ? const Color(0xFFF8FAFC) : const Color(0xFF0F172A);
     final textSec = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
-    final activeGreen = isDark ? const Color(0xFF00E676) : const Color(0xFF0F9D58);
-    final unreadBg = isDark ? const Color(0xFF00E676).withValues(alpha: 0.15) : const Color(0xFFE8F5E9);
+    final borderClr = isDark ? const Color(0xFF24324D) : const Color(0xFFE2E8F0);
+
+    final greenClr = isDark ? const Color(0xFF00E676) : const Color(0xFF10B981);
+    final redClr = isDark ? const Color(0xFFFF5252) : const Color(0xFFEF4444);
+    final blueClr = isDark ? const Color(0xFF40C4FF) : const Color(0xFF3B82F6);
+
+    final unreadCount = list.where((item) => !item.isRead).length;
 
     return AppScaffold(
       backgroundColor: bgClr,
       appBar: AppBar(
-        title: const Text('Notifications'),
+        title: Row(
+          children: [
+            const Text(
+              'Notifications',
+              style: TextStyle(fontWeight: FontWeight.w900, fontSize: 18),
+            ),
+            if (unreadCount > 0) ...[
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: redClr,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  '$unreadCount NEW',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 0.5,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
         backgroundColor: bgClr,
         iconTheme: IconThemeData(color: textPrim),
         elevation: 0,
         actions: [
-          if (list.any((item) => !item.isRead))
-            TextButton(
-              onPressed: () => ref.read(notificationsNotifierProvider.notifier).markAllAsRead(),
-              child: Text('Mark all read', style: TextStyle(color: activeGreen)),
+          if (unreadCount > 0)
+            TextButton.icon(
+              icon: Icon(Icons.done_all_rounded, size: 16, color: greenClr),
+              label: Text(
+                'Mark all read',
+                style: TextStyle(
+                  color: greenClr,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 12,
+                ),
+              ),
+              onPressed: () => ref
+                  .read(notificationsNotifierProvider.notifier)
+                  .markAllAsRead(),
             ),
+          const SizedBox(width: 8),
         ],
       ),
-      body: list.isEmpty
-          ? Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.notifications_none, size: 64, color: textSec.withValues(alpha: 0.5)),
-                  const SizedBox(height: 16),
-                  Text('All caught up! No notifications.', style: TextStyle(color: textSec, fontWeight: FontWeight.bold)),
-                ],
-              ),
-            )
-          : ListView.builder(
-              padding: const EdgeInsets.all(16),
-              itemCount: list.length,
-              itemBuilder: (context, index) {
-                final item = list[index];
-                final date = DateTime.tryParse(item.timestamp)?.toLocal() ?? DateTime.now();
-                final timeAgo = DateFormat('dd MMM, hh:mm a').format(date);
-
-                return Card(
-                  margin: const EdgeInsets.only(bottom: 12),
-                  color: item.isRead ? cardClr : unreadBg,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(16),
-                    onTap: () => ref.read(notificationsNotifierProvider.notifier).markAsRead(item.id),
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Icon(
-                            item.title.contains('Sent') || item.title.contains('Paid')
-                                ? Icons.account_balance
-                                : (item.title.contains('Deposit') ? Icons.savings : Icons.verified_user),
-                            color: activeGreen,
-                            size: 24,
+      body: RefreshIndicator(
+        color: greenClr,
+        onRefresh: () async {
+          await ref
+              .read(transactionsNotifierProvider.notifier)
+              .fetchDashboard();
+        },
+        child: list.isEmpty
+            ? Center(
+                child: SingleChildScrollView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  child: Padding(
+                    padding: const EdgeInsets.all(32),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Container(
+                          width: 84,
+                          height: 84,
+                          decoration: BoxDecoration(
+                            color: isDark
+                                ? const Color(0xFF1E293B)
+                                : const Color(0xFFE2E8F0),
+                            shape: BoxShape.circle,
                           ),
-                          const SizedBox(width: 16),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Text(
-                                      item.title,
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: item.isRead ? FontWeight.normal : FontWeight.bold,
-                                        color: textPrim,
-                                      ),
-                                    ),
-                                    Text(
-                                      timeAgo,
-                                      style: TextStyle(fontSize: 10, color: textSec),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  item.body,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: item.isRead ? textSec : textPrim,
-                                  ),
-                                ),
-                              ],
+                          child: Icon(
+                            Icons.notifications_none_rounded,
+                            size: 42,
+                            color: textSec.withValues(alpha: 0.7),
+                          ),
+                        ),
+                        const SizedBox(height: 20),
+                        Text(
+                          'No Notifications Yet',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                            color: textPrim,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'अभी कोई सूचना नहीं है',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: greenClr,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          'When your USDT deposits are approved or rejected by admin, you will receive real-time updates and payout receipts here.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: textSec,
+                            height: 1.45,
+                          ),
+                        ),
+                        const SizedBox(height: 24),
+                        OutlinedButton.icon(
+                          onPressed: () => ref
+                              .read(transactionsNotifierProvider.notifier)
+                              .fetchDashboard(),
+                          icon: const Icon(Icons.refresh_rounded, size: 16),
+                          label: const Text('Refresh Now'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: greenClr,
+                            side: BorderSide(color: greenClr),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
                             ),
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ),
-                );
-              },
+                ),
+              )
+            : ListView.builder(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                itemCount: list.length,
+                itemBuilder: (context, index) {
+                  final item = list[index];
+                  final isApproved = item.type == 'approved';
+                  final isRejected = item.type == 'rejected';
+                  final isVerified = item.type == 'verified';
+
+                  final Color statusColor = isApproved
+                      ? greenClr
+                      : (isRejected ? redClr : (isVerified ? blueClr : textSec));
+
+                  final Color statusBg = statusColor.withValues(
+                    alpha: isDark ? 0.12 : 0.08,
+                  );
+
+                  final date =
+                      DateTime.tryParse(item.timestamp)?.toLocal() ??
+                      DateTime.now();
+                  final timeFormatted =
+                      DateFormat('dd MMM, hh:mm a').format(date);
+
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    decoration: BoxDecoration(
+                      color: cardClr,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(
+                        color: !item.isRead
+                            ? statusColor.withValues(alpha: 0.6)
+                            : borderClr,
+                        width: !item.isRead ? 1.5 : 1.0,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: !item.isRead
+                              ? statusColor.withValues(alpha: 0.1)
+                              : Colors.black.withValues(alpha: isDark ? 0.2 : 0.04),
+                          blurRadius: !item.isRead ? 12 : 6,
+                          offset: const Offset(0, 3),
+                        ),
+                      ],
+                    ),
+                    child: Material(
+                      color: Colors.transparent,
+                      borderRadius: BorderRadius.circular(18),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(18),
+                        onTap: () {
+                          ref
+                              .read(notificationsNotifierProvider.notifier)
+                              .markAsRead(item.id);
+                          // Go to ledger or tracker
+                          context.push('/history');
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              // Top Bar: Badge, Unread Dot, Timestamp
+                              Row(
+                                children: [
+                                  // Status Tag Pill
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 9,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: statusBg,
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(
+                                        color: statusColor.withValues(alpha: 0.3),
+                                        width: 1,
+                                      ),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          isApproved
+                                              ? Icons.check_circle_rounded
+                                              : (isRejected
+                                                  ? Icons.cancel_rounded
+                                                  : Icons.verified_rounded),
+                                          size: 13,
+                                          color: statusColor,
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          isApproved
+                                              ? 'APPROVED'
+                                              : (isRejected
+                                                  ? 'REJECTED'
+                                                  : 'VERIFIED'),
+                                          style: TextStyle(
+                                            color: statusColor,
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w900,
+                                            letterSpacing: 0.4,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const Spacer(),
+                                  if (!item.isRead) ...[
+                                    Container(
+                                      width: 8,
+                                      height: 8,
+                                      decoration: BoxDecoration(
+                                        color: statusColor,
+                                        shape: BoxShape.circle,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                  ],
+                                  Text(
+                                    timeFormatted,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: textSec,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+
+                              // Notification Title
+                              Text(
+                                item.title,
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w800,
+                                  color: textPrim,
+                                  letterSpacing: -0.2,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+
+                              // Body Description
+                              Text(
+                                item.body,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: isDark
+                                      ? Colors.white70
+                                      : const Color(0xFF475569),
+                                  height: 1.4,
+                                ),
+                              ),
+
+                              // Details Row: USDT, INR, Network, UTR
+                              if (item.amountUsdt != null || item.utr != null) ...[
+                                const SizedBox(height: 12),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 6,
+                                  children: [
+                                    if (item.amountUsdt != null)
+                                      _buildInfoPill(
+                                        icon: Icons.currency_bitcoin_rounded,
+                                        label:
+                                            '${item.amountUsdt!.toStringAsFixed(item.amountUsdt!.truncateToDouble() == item.amountUsdt! ? 0 : 2)} USDT (${item.network ?? "TRC20"})',
+                                        isDark: isDark,
+                                        color: statusColor,
+                                      ),
+                                    if (isApproved && item.payoutInr != null)
+                                      _buildInfoPill(
+                                        icon: Icons.payments_rounded,
+                                        label: NumberFormat.currency(
+                                          locale: 'en_IN',
+                                          symbol: '₹',
+                                          decimalDigits: 2,
+                                        ).format(item.payoutInr),
+                                        isDark: isDark,
+                                        color: greenClr,
+                                      ),
+                                    if (item.utr != null &&
+                                        item.utr!.trim().isNotEmpty)
+                                      InkWell(
+                                        onTap: () {
+                                          Clipboard.setData(
+                                            ClipboardData(text: item.utr!),
+                                          );
+                                          ScaffoldMessenger.of(context)
+                                              .showSnackBar(
+                                            const SnackBar(
+                                              content: Text(
+                                                'UTR Reference copied to clipboard',
+                                              ),
+                                              duration: Duration(seconds: 2),
+                                            ),
+                                          );
+                                        },
+                                        borderRadius: BorderRadius.circular(6),
+                                        child: _buildInfoPill(
+                                          icon: Icons.copy_rounded,
+                                          label: 'UTR: ${item.utr!}',
+                                          isDark: isDark,
+                                          color: const Color(0xFF64B5F6),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+      ),
+    );
+  }
+
+  Widget _buildInfoPill({
+    required IconData icon,
+    required String label,
+    required bool isDark,
+    required Color color,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: color.withValues(alpha: 0.25),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 12, color: color),
+          const SizedBox(width: 5),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: isDark ? Colors.white70 : const Color(0xFF334155),
             ),
+          ),
+        ],
+      ),
     );
   }
 }

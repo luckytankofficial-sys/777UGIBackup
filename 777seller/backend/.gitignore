@@ -2,4 +2,11 @@ node_modules/
 .env
 .env.*
 *.env
+!.env.example
 *.log
+.DS_Store
+uploads/*
+!uploads/.gitkeep
+bin/
+*.apk
+public/*.apk

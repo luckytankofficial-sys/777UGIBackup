@@ -19,7 +19,7 @@ android {
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
-        targetSdk = 36
+        targetSdk = 35
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
@@ -28,16 +28,15 @@ android {
         create("release") {
             val rootJks = file("${project.rootDir}/../../release.jks")
             val altJks = file("/Users/skullgod/777ugi/release.jks")
-            if (rootJks.exists()) {
-                storeFile = rootJks
+            val targetFile = if (rootJks.exists()) rootJks else if (altJks.exists()) altJks else null
+            if (targetFile != null) {
+                storeFile = targetFile
                 storePassword = "777ugiSecurePass123"
                 keyAlias = "777key"
                 keyPassword = "777ugiSecurePass123"
-            } else if (altJks.exists()) {
-                storeFile = altJks
-                storePassword = "777ugiSecurePass123"
-                keyAlias = "777key"
-                keyPassword = "777ugiSecurePass123"
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
             }
         }
     }
