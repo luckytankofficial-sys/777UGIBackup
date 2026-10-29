@@ -1,9 +1,12 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import '../../core/network/api_client.dart';
 import '../../core/router/app_router.dart';
 import '../../core/services/notification_service.dart';
 import '../../core/storage/hive_cache.dart';
+import '../auth/auth_provider.dart';
 import '../transactions/transactions_provider.dart';
 
 class NotificationItem {
@@ -32,6 +35,35 @@ class NotificationItem {
     this.network,
     this.utr,
   });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'body': body,
+        'timestamp': timestamp,
+        'isRead': isRead,
+        'type': type,
+        'txId': txId,
+        'amountUsdt': amountUsdt,
+        'payoutInr': payoutInr,
+        'network': network,
+        'utr': utr,
+      };
+
+  factory NotificationItem.fromJson(Map<String, dynamic> json) =>
+      NotificationItem(
+        id: json['id'] as String? ?? '',
+        title: json['title'] as String? ?? '',
+        body: json['body'] as String? ?? '',
+        timestamp: json['timestamp'] as String? ?? '',
+        isRead: json['isRead'] as bool? ?? false,
+        type: json['type'] as String? ?? 'info',
+        txId: json['txId'] as String?,
+        amountUsdt: (json['amountUsdt'] as num?)?.toDouble(),
+        payoutInr: (json['payoutInr'] as num?)?.toDouble(),
+        network: json['network'] as String?,
+        utr: json['utr'] as String?,
+      );
 
   NotificationItem copyWith({
     String? id,
@@ -63,18 +95,117 @@ class NotificationItem {
 }
 
 class NotificationsNotifier extends StateNotifier<List<NotificationItem>> {
+  final ApiClient? _apiClient;
   bool _isInitialSync = true;
+  Timer? _pollingTimer;
 
-  NotificationsNotifier() : super([]) {
+  NotificationsNotifier([this._apiClient]) : super([]) {
     _loadPersistedNotifications();
+    fetchNotifications();
+    _startPolling();
+  }
+
+  void _startPolling() {
+    _pollingTimer?.cancel();
+    _pollingTimer = Timer.periodic(const Duration(seconds: 4), (_) {
+      fetchNotifications();
+    });
+  }
+
+  @override
+  void dispose() {
+    _pollingTimer?.cancel();
+    super.dispose();
   }
 
   void _loadPersistedNotifications() {
-    // Loaded state begins empty or restored on transaction sync
-    state = [];
+    try {
+      final raw = HiveCache.notificationsBox.get('cached_notifications_list');
+      if (raw is List) {
+        final List<NotificationItem> loaded = [];
+        for (final item in raw) {
+          if (item is Map) {
+            loaded.add(NotificationItem.fromJson(Map<String, dynamic>.from(item)));
+          }
+        }
+        if (loaded.isNotEmpty) {
+          state = loaded;
+        }
+      }
+    } catch (_) {}
   }
 
-  /// Synchronize notification feed with transactions fetched from backend
+  void _persistNotifications() {
+    try {
+      final listMap = state.map((item) => item.toJson()).toList();
+      HiveCache.notificationsBox.put('cached_notifications_list', listMap);
+    } catch (_) {}
+  }
+
+  /// Directly fetch latest notification feed from backend API
+  Future<void> fetchNotifications() async {
+    if (_apiClient == null) return;
+    try {
+      final res = await _apiClient!.dio.get('/api/seller/notifications');
+      if (res.statusCode == 200 &&
+          res.data != null &&
+          res.data['notifications'] is List) {
+        final List notifs = res.data['notifications'];
+        final List<NotificationItem> items = [];
+
+        for (final n in notifs) {
+          final id = n['id'] as String? ?? '';
+          final isRead = HiveCache.notificationsBox
+              .get('read_$id', defaultValue: false) as bool;
+          final type = n['type'] as String? ?? 'info';
+          final title = n['title'] as String? ?? '';
+          final body = n['body'] as String? ?? '';
+
+          final item = NotificationItem(
+            id: id,
+            title: title,
+            body: body,
+            timestamp: n['timestamp'] as String? ?? DateTime.now().toIso8601String(),
+            isRead: isRead,
+            type: type,
+            txId: n['txId'] as String?,
+            amountUsdt: (n['amountUsdt'] as num?)?.toDouble(),
+            payoutInr: (n['payoutInr'] as num?)?.toDouble(),
+            network: n['network'] as String?,
+            utr: n['utr'] as String?,
+          );
+          items.add(item);
+
+          // Post system tray notification if this item hasn't been alerted yet
+          final isAlerted = HiveCache.notificationsBox
+              .get('alerted_$id', defaultValue: false) as bool;
+          if (!isAlerted && (type == 'approved' || type == 'rejected')) {
+            HiveCache.notificationsBox.put('alerted_$id', true);
+            _showInAppAlert(item);
+            NotificationService.instance.showNotification(
+              id: id.hashCode,
+              title: title,
+              body: body,
+              isApproved: type == 'approved',
+            );
+          }
+        }
+
+        items.sort((a, b) {
+          final aDate = DateTime.tryParse(a.timestamp) ?? DateTime.now();
+          final bDate = DateTime.tryParse(b.timestamp) ?? DateTime.now();
+          return bDate.compareTo(aDate);
+        });
+
+        state = items;
+        _persistNotifications();
+      }
+    } catch (e) {
+      debugPrint('[NotificationsNotifier] fetchNotifications error: $e');
+    }
+  }
+
+  /// Synchronize notification feed with transactions list
   void syncFromTransactions(List<TransactionModel> transactions) {
     final currencyFormatter = NumberFormat.currency(
       locale: 'en_IN',
@@ -131,7 +262,7 @@ class NotificationsNotifier extends StateNotifier<List<NotificationItem>> {
         defaultValue: false,
       ) as bool;
 
-      // Check if user was already alerted on screen
+      // Check if user was already alerted
       final bool isAlerted = HiveCache.notificationsBox.get(
         'alerted_$id',
         defaultValue: false,
@@ -153,7 +284,7 @@ class NotificationsNotifier extends StateNotifier<List<NotificationItem>> {
 
       items.add(notifItem);
 
-      // Trigger real-time OS notification + in-app floating banner if this is a live update
+      // Trigger real-time OS notification + in-app floating banner
       if (!_isInitialSync && !isAlerted) {
         HiveCache.notificationsBox.put('alerted_$id', true);
         if (type == 'approved' || type == 'rejected') {
@@ -167,7 +298,6 @@ class NotificationsNotifier extends StateNotifier<List<NotificationItem>> {
         }
       } else if (_isInitialSync) {
         HiveCache.notificationsBox.put('alerted_$id', true);
-        // If there is an unread approved or rejected transaction, also post to Android notification tray
         if (!isRead && (type == 'approved' || type == 'rejected')) {
           NotificationService.instance.showNotification(
             id: notifItem.id.hashCode,
@@ -189,6 +319,7 @@ class NotificationsNotifier extends StateNotifier<List<NotificationItem>> {
     });
 
     state = items;
+    _persistNotifications();
   }
 
   void _showInAppAlert(NotificationItem item) {
@@ -264,6 +395,7 @@ class NotificationsNotifier extends StateNotifier<List<NotificationItem>> {
       }
       return item;
     }).toList();
+    _persistNotifications();
   }
 
   void markAllAsRead() {
@@ -271,14 +403,17 @@ class NotificationsNotifier extends StateNotifier<List<NotificationItem>> {
       HiveCache.notificationsBox.put('read_${item.id}', true);
     }
     state = state.map((item) => item.copyWith(isRead: true)).toList();
+    _persistNotifications();
   }
 
   void clearAll() {
     state = [];
+    HiveCache.notificationsBox.delete('cached_notifications_list');
   }
 }
 
 final notificationsNotifierProvider =
     StateNotifierProvider<NotificationsNotifier, List<NotificationItem>>((ref) {
-  return NotificationsNotifier();
+  final client = ref.watch(apiClientProvider);
+  return NotificationsNotifier(client);
 });

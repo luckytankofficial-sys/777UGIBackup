@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import '../../core/services/notification_service.dart';
 import 'auth_provider.dart';
 
 class SplashScreen extends ConsumerStatefulWidget {
@@ -38,13 +37,6 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
   }
 
   Future<void> _initializeSession() async {
-    // Proactively request notification permission on app start
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      try {
-        await NotificationService.instance.requestPermission();
-      } catch (_) {}
-    });
-
     await Future.delayed(const Duration(milliseconds: 2500));
 
     if (!mounted) return;

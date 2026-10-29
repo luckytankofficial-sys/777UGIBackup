@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import 'package:permission_handler/permission_handler.dart';
 import '../../core/services/notification_service.dart';
 import '../../shared/widgets/app_scaffold.dart';
 import '../auth/auth_provider.dart';
@@ -10,8 +12,65 @@ import '../notifications/notifications_provider.dart';
 import '../transactions/transactions_provider.dart';
 import 'rate_provider.dart';
 
-class HomeScreen extends ConsumerWidget {
+class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
+
+  @override
+  ConsumerState<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObserver {
+  bool _hasNotificationPermission = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _checkPermission();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await Future.delayed(const Duration(milliseconds: 600));
+      if (!mounted) return;
+      await _requestPermissionOnStart();
+      if (mounted) {
+        ref.read(transactionsNotifierProvider.notifier).fetchDashboard(silent: true);
+        ref.read(notificationsNotifierProvider.notifier).fetchNotifications();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _checkPermission();
+    }
+  }
+
+  Future<void> _checkPermission() async {
+    final granted = await NotificationService.instance.isPermissionGranted();
+    if (mounted) {
+      setState(() {
+        _hasNotificationPermission = granted;
+      });
+    }
+  }
+
+  Future<void> _requestPermissionOnStart() async {
+    final granted = await NotificationService.instance.isPermissionGranted();
+    if (!granted) {
+      final reqGranted = await NotificationService.instance.requestPermission();
+      if (mounted) {
+        setState(() {
+          _hasNotificationPermission = reqGranted;
+        });
+      }
+    }
+  }
 
   String _formatIndianCurrency(double value) {
     return NumberFormat.currency(
@@ -21,13 +80,95 @@ class HomeScreen extends ConsumerWidget {
     ).format(value);
   }
 
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    // Proactively verify notification permissions on Home screen
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      NotificationService.instance.requestPermission();
-    });
+  Widget _buildNotificationPermissionBanner(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
 
+    return Container(
+      margin: const EdgeInsets.only(bottom: 20),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF59E0B).withValues(alpha: isDark ? 0.15 : 0.1),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: const Color(0xFFF59E0B).withValues(alpha: 0.6),
+          width: 1.2,
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF59E0B).withValues(alpha: 0.25),
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(
+              Icons.notifications_active_rounded,
+              color: Color(0xFFF59E0B),
+              size: 24,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Enable Notifications (सूचनाएं चालू करें)',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w900,
+                    fontSize: 13,
+                    color: Color(0xFFF59E0B),
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Get instant alerts when your USDT deposits are approved or rejected.',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: theme.colorScheme.onSurface.withValues(alpha: 0.75),
+                    height: 1.25,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          ElevatedButton(
+            onPressed: () async {
+              final granted = await NotificationService.instance.requestPermission();
+              if (!granted) {
+                await openAppSettings();
+              }
+              await _checkPermission();
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFF59E0B),
+              foregroundColor: Colors.black,
+              elevation: 0,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            child: const Text(
+              'ENABLE',
+              style: TextStyle(
+                fontWeight: FontWeight.w900,
+                fontSize: 11,
+                letterSpacing: 0.5,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final user = ref.watch(authProvider).user;
@@ -42,6 +183,7 @@ class HomeScreen extends ConsumerWidget {
         onRefresh: () async {
           await ref.read(settingsNotifierProvider.notifier).fetchSettings();
           await ref.read(transactionsNotifierProvider.notifier).fetchDashboard();
+          await ref.read(notificationsNotifierProvider.notifier).fetchNotifications();
           await ref.read(bankDetailsNotifierProvider.notifier).fetchBankDetails();
         },
         child: CustomScrollView(
@@ -96,6 +238,8 @@ class HomeScreen extends ConsumerWidget {
               padding: const EdgeInsets.all(20),
               sliver: SliverList(
                 delegate: SliverChildListDelegate([
+                  if (!_hasNotificationPermission)
+                    _buildNotificationPermissionBanner(context),
                   _buildAvailableBalanceCard(context, ref),
                   const SizedBox(height: 24),
                   _buildLiveRateSection(context, ref),

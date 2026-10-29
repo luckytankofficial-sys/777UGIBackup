@@ -69,33 +69,35 @@ class NotificationService {
     } catch (e) {
       debugPrint('[NotificationService] Initialization error: $e');
     }
+  }
 
-    // Proactively request runtime permission (Android 13+ and iOS)
-    await requestPermission();
+  /// Check if notification permission is currently granted
+  Future<bool> isPermissionGranted() async {
+    try {
+      if (Platform.isAndroid || Platform.isIOS) {
+        final status = await Permission.notification.status;
+        return status.isGranted;
+      }
+    } catch (_) {}
+    return true;
   }
 
   /// Request runtime permission from the OS
   Future<bool> requestPermission() async {
     try {
       if (Platform.isAndroid) {
-        // Request via flutter_local_notifications
+        final current = await Permission.notification.status;
+        if (current.isGranted) return true;
+
+        final reqStatus = await Permission.notification.request();
+        if (reqStatus.isGranted) return true;
+
+        // Secondary fallback via flutter_local_notifications plugin
         final AndroidFlutterLocalNotificationsPlugin? androidPlugin =
             _localNotifications.resolvePlatformSpecificImplementation<
                 AndroidFlutterLocalNotificationsPlugin>();
-
-        final bool? grantedNotification =
-            await androidPlugin?.requestNotificationsPermission();
-
-        // Also verify / request via permission_handler as guaranteed fallback
-        final status = await Permission.notification.status;
-        if (!status.isGranted) {
-          final reqStatus = await Permission.notification.request();
-          debugPrint(
-              '[NotificationService] Permission.notification status: $reqStatus');
-          return reqStatus.isGranted || (grantedNotification ?? false);
-        }
-
-        return grantedNotification ?? status.isGranted;
+        final bool? granted = await androidPlugin?.requestNotificationsPermission();
+        return granted ?? false;
       } else if (Platform.isIOS) {
         final status = await Permission.notification.request();
         return status.isGranted;
@@ -103,7 +105,7 @@ class NotificationService {
     } catch (e) {
       debugPrint('[NotificationService] Request permission error: $e');
     }
-    return true;
+    return false;
   }
 
   /// Show a real OS system notification in the notification bar
@@ -121,11 +123,12 @@ class NotificationService {
         channelName,
         channelDescription: channelDescription,
         importance: Importance.max,
-        priority: Priority.high,
+        priority: Priority.max,
         ticker: title,
         showWhen: true,
         enableVibration: true,
         playSound: true,
+        visibility: NotificationVisibility.public,
         icon: '@mipmap/ic_launcher',
         color: isApproved ? const Color(0xFF138808) : const Color(0xFFD32F2F),
         styleInformation: BigTextStyleInformation(
