@@ -30,16 +30,16 @@ class TransactionModel {
 
   factory TransactionModel.fromJson(Map<String, dynamic> json) {
     return TransactionModel(
-      id: json['id'] as String,
-      userId: json['userId'] as String,
-      txHash: json['txHash'] as String,
+      id: json['id']?.toString() ?? json['_id']?.toString() ?? '',
+      userId: json['userId']?.toString() ?? '',
+      txHash: json['txHash']?.toString() ?? '',
       amountUsdt: (json['amountUsdt'] as num?)?.toDouble() ?? 0.0,
       network: json['network'] as String? ?? 'Unknown',
       rateLockedInr: (json['rateLockedInr'] as num?)?.toDouble() ?? 0.0,
       status: json['status'] as String? ?? 'pending',
       createdAt: json['createdAt'] as String? ?? DateTime.now().toIso8601String(),
-      payout: json['payout'] != null
-          ? PayoutModel.fromJson(json['payout'])
+      payout: json['payout'] != null && json['payout'] is Map<String, dynamic>
+          ? PayoutModel.fromJson(json['payout'] as Map<String, dynamic>)
           : null,
     );
   }
@@ -51,7 +51,7 @@ class PayoutModel {
   final String userId;
   final double amountInr;
   final String payoutMethod;
-  final String status; // pending, paid
+  final String status; // pending, paid, approved
   final String? paidAt;
   final String? payoutReference;
   final String? payoutScreenshot;
@@ -70,9 +70,9 @@ class PayoutModel {
 
   factory PayoutModel.fromJson(Map<String, dynamic> json) {
     return PayoutModel(
-      id: json['id'] as String,
-      depositId: json['depositId'] as String?,
-      userId: json['userId'] as String,
+      id: json['id']?.toString() ?? '',
+      depositId: json['depositId']?.toString(),
+      userId: json['userId']?.toString() ?? '',
       amountInr: (json['amountInr'] as num?)?.toDouble() ?? 0.0,
       payoutMethod: json['payoutMethod'] as String? ?? 'Bank',
       status: json['status'] as String? ?? 'pending',
@@ -175,24 +175,38 @@ class TransactionsNotifier extends StateNotifier<TransactionsState> {
         // Calculate statistics
         // Total USDT Sold = sum of verified/confirmed/paid/approved deposits
         final totalUsdt = txList
-            .where(
-              (tx) =>
-                  tx.status == 'verified' ||
-                  tx.status == 'confirmed' ||
-                  tx.status == 'approved' ||
-                  tx.status == 'paid',
-            )
+            .where((tx) {
+              final st = tx.status.toLowerCase().trim();
+              return st == 'verified' ||
+                  st == 'confirmed' ||
+                  st == 'approved' ||
+                  st == 'completed' ||
+                  st == 'paid';
+            })
             .fold(0.0, (sum, tx) => sum + tx.amountUsdt);
 
-        // Total INR Received = sum of paid payouts
+        // Total INR Received = sum of paid or approved payouts
         final totalInr = txList
-            .where(
-              (tx) =>
-                  tx.payout?.status == 'paid' ||
-                  tx.status == 'approved' ||
-                  tx.status == 'paid',
-            )
-            .fold(0.0, (sum, tx) => sum + (tx.payout?.amountInr ?? 0.0));
+            .where((tx) {
+              final st = tx.status.toLowerCase().trim();
+              final pst = (tx.payout?.status ?? '').toLowerCase().trim();
+              return st == 'approved' ||
+                  st == 'paid' ||
+                  st == 'completed' ||
+                  st == 'verified' ||
+                  st == 'confirmed' ||
+                  pst == 'approved' ||
+                  pst == 'paid' ||
+                  pst == 'completed';
+            })
+            .fold(0.0, (sum, tx) {
+              final payoutAmount = tx.payout?.amountInr;
+              if (payoutAmount != null && payoutAmount > 0) {
+                return sum + payoutAmount;
+              }
+              final rate = tx.rateLockedInr > 0 ? tx.rateLockedInr : 90.0;
+              return sum + (tx.amountUsdt * rate);
+            });
 
         state = TransactionsState(
           transactions: txList,

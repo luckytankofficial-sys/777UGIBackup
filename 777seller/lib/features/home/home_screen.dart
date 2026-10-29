@@ -1016,7 +1016,58 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
 }
 
   Widget _buildStatsGrid(BuildContext context, TransactionsState txState) {
-    final completedCount = txState.transactions.where((tx) => tx.status == 'paid' || tx.payout?.status == 'paid').length;
+    final txs = txState.transactions;
+
+    // Completed / approved transactions
+    final completedTxs = txs.where((tx) {
+      final st = tx.status.toLowerCase().trim();
+      final pst = (tx.payout?.status ?? '').toLowerCase().trim();
+      return st == 'approved' ||
+          st == 'paid' ||
+          st == 'completed' ||
+          st == 'verified' ||
+          st == 'confirmed' ||
+          pst == 'approved' ||
+          pst == 'paid' ||
+          pst == 'completed';
+    }).toList();
+
+    // Active transactions (pending verification or in processing)
+    final activeTxs = txs.where((tx) {
+      final st = tx.status.toLowerCase().trim();
+      return st == 'pending' ||
+          st == 'review' ||
+          st == 'processing' ||
+          st == 'submitted';
+    }).toList();
+
+    final double totalUsdt = completedTxs.fold<double>(
+      0.0,
+      (sum, tx) => sum + tx.amountUsdt,
+    );
+
+    final double totalInr = completedTxs.fold<double>(
+      0.0,
+      (sum, tx) {
+        final payoutAmount = tx.payout?.amountInr;
+        if (payoutAmount != null && payoutAmount > 0) {
+          return sum + payoutAmount;
+        }
+        final rate = tx.rateLockedInr > 0 ? tx.rateLockedInr : 90.0;
+        return sum + (tx.amountUsdt * rate);
+      },
+    );
+
+    final completedCount = completedTxs.length;
+    final rejectedCount = txs
+        .where((tx) => tx.status.toLowerCase().trim() == 'rejected')
+        .length;
+    final activeCount = activeTxs.isNotEmpty
+        ? activeTxs.length
+        : (txs.length - completedCount - rejectedCount).clamp(0, 9999);
+
+    final displayUsdt = totalUsdt > 0 ? totalUsdt : txState.totalUsdtSold;
+    final displayInr = totalInr > 0 ? totalInr : txState.totalInrReceived;
 
     return GridView.count(
       crossAxisCount: 2,
@@ -1026,10 +1077,30 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
       physics: const NeverScrollableScrollPhysics(),
       childAspectRatio: 1.4,
       children: [
-        _buildStatCard(context, 'Total Sold', '${txState.totalUsdtSold.toStringAsFixed(1)} USDT', Icons.account_balance_wallet_outlined),
-        _buildStatCard(context, 'Total Earned', _formatIndianCurrency(txState.totalInrReceived), Icons.payments_outlined),
-        _buildStatCard(context, 'Completed', completedCount.toString(), Icons.check_circle_outline_rounded),
-        _buildStatCard(context, 'Active Trades', (txState.transactions.length - completedCount).toString(), Icons.hourglass_empty_rounded),
+        _buildStatCard(
+          context,
+          'Total Sold',
+          '${displayUsdt.toStringAsFixed(displayUsdt.truncateToDouble() == displayUsdt ? 0 : 2)} USDT',
+          Icons.account_balance_wallet_outlined,
+        ),
+        _buildStatCard(
+          context,
+          'Total Earned',
+          _formatIndianCurrency(displayInr),
+          Icons.payments_outlined,
+        ),
+        _buildStatCard(
+          context,
+          'Completed',
+          completedCount.toString(),
+          Icons.check_circle_outline_rounded,
+        ),
+        _buildStatCard(
+          context,
+          'Active Trades',
+          activeCount.toString(),
+          Icons.hourglass_empty_rounded,
+        ),
       ],
     );
   }
