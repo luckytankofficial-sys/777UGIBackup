@@ -11,6 +11,7 @@ import 'bank_provider.dart';
 import '../../core/constants/indian_geography.dart';
 import '../home/rate_provider.dart';
 import '../auth/auth_provider.dart';
+import 'package:intl/intl.dart';
 
 class BankDetailsScreen extends ConsumerStatefulWidget {
   const BankDetailsScreen({super.key});
@@ -735,6 +736,14 @@ class _BankDetailsScreenState extends ConsumerState<BankDetailsScreen> {
     final activeGreen =
         isDark ? const Color(0xFF00E676) : const Color(0xFF0F9D58);
 
+    final rateSettings = ref.watch(settingsNotifierProvider);
+    final hawalaMin = rateSettings.hawalaMinLimit > 0
+        ? rateSettings.hawalaMinLimit
+        : 2000.0;
+    final formattedHawalaMin = hawalaMin.truncateToDouble() == hawalaMin
+        ? NumberFormat('#,##0').format(hawalaMin.toInt())
+        : NumberFormat('#,##0.00').format(hawalaMin);
+
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, result) {
@@ -981,8 +990,8 @@ class _BankDetailsScreenState extends ConsumerState<BankDetailsScreen> {
                         const SizedBox(width: 10),
                         Expanded(
                           child: Text(
-                            'Note: Hawala is only applicable for transactions of minimum 2000 USDT.',
-                            style: TextStyle(
+                            'Note: Hawala is only applicable for transactions of minimum $formattedHawalaMin USDT.',
+                            style: const TextStyle(
                               color: Colors.orangeAccent,
                               fontWeight: FontWeight.bold,
                               fontSize: 12,
