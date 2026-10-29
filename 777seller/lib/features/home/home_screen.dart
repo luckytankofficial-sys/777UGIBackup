@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import '../../shared/widgets/app_scaffold.dart';
 import '../auth/auth_provider.dart';
 import '../bank_details/bank_provider.dart';
+import '../notifications/notifications_provider.dart';
 import '../transactions/transactions_provider.dart';
 import 'rate_provider.dart';
 
@@ -27,7 +28,8 @@ class HomeScreen extends ConsumerWidget {
     final bankState = ref.watch(bankDetailsNotifierProvider);
     final txState = ref.watch(transactionsNotifierProvider);
 
-    final isBankComplete = bankState.accountNumber.isNotEmpty || bankState.upiId.isNotEmpty;
+    final isBankComplete = bankState.accountNumber.trim().isNotEmpty ||
+        bankState.upiId.trim().isNotEmpty;
 
     return AppScaffold(
       body: RefreshIndicator(
@@ -52,6 +54,8 @@ class HomeScreen extends ConsumerWidget {
                 titlePadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
                 title: Text(
                   'Hello, ${user?.name ?? "Merchant"} 👋',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.titleLarge?.copyWith(
                     color: colorScheme.onSurface,
                   ),
@@ -59,13 +63,21 @@ class HomeScreen extends ConsumerWidget {
                 background: Container(color: theme.scaffoldBackgroundColor),
               ),
               actions: [
-                IconButton(
-                  icon: Badge(
-                    backgroundColor: colorScheme.error,
-                    label: const Text('1'),
-                    child: const Icon(Icons.notifications_none_rounded),
-                  ),
-                  onPressed: () => context.push('/notifications'),
+                Builder(
+                  builder: (context) {
+                    final notifications = ref.watch(notificationsNotifierProvider);
+                    final unreadCount = notifications.where((n) => !n.isRead).length;
+                    return IconButton(
+                      icon: unreadCount > 0
+                          ? Badge(
+                              backgroundColor: colorScheme.error,
+                              label: Text('$unreadCount'),
+                              child: const Icon(Icons.notifications_none_rounded),
+                            )
+                          : const Icon(Icons.notifications_none_rounded),
+                      onPressed: () => context.push('/notifications'),
+                    );
+                  },
                 ),
                 IconButton(
                   icon: const Icon(Icons.account_circle_outlined),
@@ -82,7 +94,7 @@ class HomeScreen extends ConsumerWidget {
                   const SizedBox(height: 24),
                   _buildLiveRateSection(context, ref),
                   const SizedBox(height: 24),
-                  _buildQuickAction(context, isBankComplete),
+                  _buildQuickAction(context, ref, isBankComplete),
                   const SizedBox(height: 32),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -240,25 +252,592 @@ class HomeScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildQuickAction(BuildContext context, bool isBankComplete) {
-    return ElevatedButton(
-      onPressed: () {
-        if (isBankComplete) {
-          context.push('/deposit');
-        } else {
-          _showBankRequiredDialog(context);
-        }
-      },
-      style: ElevatedButton.styleFrom(
-        padding: const EdgeInsets.symmetric(vertical: 18),
-      ),
-      child: const Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.add_circle_outline_rounded),
-          SizedBox(width: 12),
-          Text('SELL USDT NOW'),
+  Widget _buildQuickAction(BuildContext context, WidgetRef ref, bool isBankComplete) {
+    if (!isBankComplete) {
+      return Container(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: [
+              Colors.orange.shade900.withValues(alpha: 0.28),
+              Colors.amber.shade900.withValues(alpha: 0.16),
+            ],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: Colors.orange.shade600.withValues(alpha: 0.6),
+            width: 1.5,
+          ),
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () => _showBankRequiredDialog(context),
+            borderRadius: BorderRadius.circular(16),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 20),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(7),
+                    decoration: BoxDecoration(
+                      color: Colors.orange.shade800.withValues(alpha: 0.35),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(Icons.lock_rounded, color: Colors.orange.shade400, size: 22),
+                  ),
+                  const SizedBox(width: 14),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text(
+                        'SELL USDT (LOCKED)',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w900,
+                          fontSize: 15,
+                          letterSpacing: 0.8,
+                          color: Colors.orangeAccent,
+                        ),
+                      ),
+                      Text(
+                        'Setup bank details to unlock instant selling',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: Colors.white.withValues(alpha: 0.75),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    // ==============================================================
+    // ⭐ UNLOCKED: TRICOLOR (SAFFRON & GREEN) GRADIENT BUTTON ⭐
+    // ==============================================================
+    return Container(
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFFFF9933), Color(0xFF138808)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF138808).withValues(alpha: 0.45),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
+          ),
+          BoxShadow(
+            color: const Color(0xFFFF9933).withValues(alpha: 0.30),
+            blurRadius: 12,
+            offset: const Offset(0, -2),
+          ),
         ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: () => _showPayoutModeBottomSheet(context, ref),
+          borderRadius: BorderRadius.circular(16),
+          child: const Padding(
+            padding: EdgeInsets.symmetric(vertical: 18),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.currency_exchange_rounded, color: Colors.white, size: 22),
+                SizedBox(width: 12),
+                Text(
+                  'SELL USDT NOW',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 1.1,
+                    fontSize: 15,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showPayoutModeBottomSheet(BuildContext parentContext, WidgetRef ref) {
+    final rateSettings = ref.read(settingsNotifierProvider);
+    final hawalaMin = rateSettings.hawalaMinLimit > 0 ? rateSettings.hawalaMinLimit : 2000.0;
+    final rate = rateSettings.exchangeRate > 0 ? rateSettings.exchangeRate : 92.5;
+
+    final amountController = TextEditingController(text: '200');
+    String selectedMode = 'BANK'; // 'BANK', 'UPI', 'HAWALA'
+
+    showModalBottomSheet(
+      context: parentContext,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (bottomSheetCtx) {
+        return StatefulBuilder(
+          builder: (context, setModalState) {
+            final theme = Theme.of(context);
+            final enteredAmount = double.tryParse(amountController.text.trim()) ?? 0.0;
+            final isHawalaEligible = enteredAmount >= hawalaMin;
+            final inrEquivalent = enteredAmount * rate;
+
+            return Container(
+              padding: EdgeInsets.only(
+                left: 20,
+                right: 20,
+                top: 20,
+                bottom: MediaQuery.of(context).viewInsets.bottom + 24,
+              ),
+              decoration: BoxDecoration(
+                color: theme.scaffoldBackgroundColor,
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.08),
+                  width: 1,
+                ),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Colors.black54,
+                    blurRadius: 24,
+                    offset: Offset(0, -6),
+                  ),
+                ],
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 44,
+                        height: 5,
+                        decoration: BoxDecoration(
+                          color: Colors.white24,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFFFF9933), Color(0xFF138808)],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            ),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Icon(Icons.payments_rounded, color: Colors.white, size: 22),
+                        ),
+                        const SizedBox(width: 12),
+                        const Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Select Payout Mode',
+                                style: TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              Text(
+                                'Choose how you wish to receive INR payouts',
+                                style: TextStyle(fontSize: 12, color: Colors.grey),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 20),
+
+                    // Amount input & Live Rate conversion
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: theme.cardColor,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: theme.dividerColor.withValues(alpha: 0.15)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              const Text(
+                                'Quantity to Sell',
+                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey),
+                              ),
+                              Text(
+                                'Rate: ${_formatIndianCurrency(rate)} / USDT',
+                                style: const TextStyle(fontSize: 12, color: Colors.greenAccent, fontWeight: FontWeight.bold),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          TextField(
+                            controller: amountController,
+                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+                            decoration: InputDecoration(
+                              suffixText: 'USDT',
+                              suffixStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                              filled: false,
+                              border: InputBorder.none,
+                              hintText: 'Enter USDT',
+                              contentPadding: EdgeInsets.zero,
+                            ),
+                            onChanged: (val) {
+                              setModalState(() {
+                                // If Hawala was selected and new amount falls below minimum, reset to BANK
+                                if (selectedMode == 'HAWALA' && !isHawalaEligible) {
+                                  selectedMode = 'BANK';
+                                }
+                              });
+                            },
+                          ),
+                          const Divider(height: 16),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              const Text('Estimated INR Payout:', style: TextStyle(fontSize: 12, color: Colors.grey)),
+                              Text(
+                                _formatIndianCurrency(inrEquivalent),
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w900,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    const SizedBox(height: 12),
+                    // Quick Quantity Chips
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          _buildQuickAmountChip('200', amountController, setModalState),
+                          const SizedBox(width: 8),
+                          _buildQuickAmountChip('500', amountController, setModalState),
+                          const SizedBox(width: 8),
+                          _buildQuickAmountChip('1000', amountController, setModalState),
+                          const SizedBox(width: 8),
+                          _buildQuickAmountChip(hawalaMin.toInt().toString(), amountController, setModalState, label: '${hawalaMin.toInt()} (Hawala Min)'),
+                          const SizedBox(width: 8),
+                          _buildQuickAmountChip('5000', amountController, setModalState),
+                        ],
+                      ),
+                    ),
+
+                    const SizedBox(height: 20),
+                    const Text(
+                      'AVAILABLE PAYMENT MODES',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 1.0,
+                        color: Colors.grey,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+
+                    // Option 1: Bank Transfer (IMPS / NEFT)
+                    _buildModeTile(
+                      title: 'Bank Transfer (IMPS / NEFT)',
+                      subtitle: 'Direct deposit into your verified bank account',
+                      badge: 'Standard',
+                      badgeColor: Colors.blueAccent,
+                      icon: Icons.account_balance_rounded,
+                      isSelected: selectedMode == 'BANK',
+                      isEnabled: true,
+                      onTap: () => setModalState(() => selectedMode = 'BANK'),
+                    ),
+
+                    const SizedBox(height: 10),
+
+                    // Option 2: UPI Instant
+                    _buildModeTile(
+                      title: 'UPI Instant Transfer',
+                      subtitle: 'Immediate automated credit to registered UPI ID',
+                      badge: 'Instant',
+                      badgeColor: Colors.purpleAccent,
+                      icon: Icons.bolt_rounded,
+                      isSelected: selectedMode == 'UPI',
+                      isEnabled: true,
+                      onTap: () => setModalState(() => selectedMode = 'UPI'),
+                    ),
+
+                    const SizedBox(height: 10),
+
+                    // Option 3: Hawala / Cash Pickup (OTC) with Admin Minimum Rule
+                    _buildModeTile(
+                      title: 'Hawala Cash Pickup (OTC)',
+                      subtitle: isHawalaEligible
+                          ? 'Cash counter pickup available. Admin limit of ${hawalaMin.toInt()} USDT met.'
+                          : 'Admin Rule: Minimum order is ${hawalaMin.toInt()} USDT. Locked for lower orders.',
+                      badge: isHawalaEligible
+                          ? 'Admin Min: ${hawalaMin.toInt()} USDT (Met)'
+                          : 'Admin Min: ${hawalaMin.toInt()} USDT (Locked)',
+                      badgeColor: isHawalaEligible ? Colors.green : Colors.redAccent,
+                      icon: isHawalaEligible ? Icons.handshake_rounded : Icons.lock_outline_rounded,
+                      isSelected: selectedMode == 'HAWALA',
+                      isEnabled: isHawalaEligible,
+                      onTap: () {
+                        if (!isHawalaEligible) {
+                          // "us se neeche Hawala ka button kaam hi naa kare"
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              backgroundColor: Colors.red.shade900,
+                              duration: const Duration(seconds: 3),
+                              content: Row(
+                                children: [
+                                  const Icon(Icons.lock_rounded, color: Colors.white, size: 20),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(
+                                      'Hawala Cash Pickup requires a minimum of ${hawalaMin.toInt()} USDT set by Admin. Current quantity is ${enteredAmount.toInt()} USDT.',
+                                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                          return;
+                        }
+                        setModalState(() => selectedMode = 'HAWALA');
+                      },
+                    ),
+
+                    const SizedBox(height: 24),
+
+                    // Tricolor Confirm Button
+                    Container(
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: [Color(0xFFFF9933), Color(0xFF138808)],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                        borderRadius: BorderRadius.circular(16),
+                        boxShadow: [
+                          BoxShadow(
+                            color: const Color(0xFF138808).withValues(alpha: 0.45),
+                            blurRadius: 14,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                      child: Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          onTap: () {
+                            if (enteredAmount < 200) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  backgroundColor: Colors.red,
+                                  content: Text('Minimum trade quantity is 200 USDT.'),
+                                ),
+                              );
+                              return;
+                            }
+                            if (selectedMode == 'HAWALA' && !isHawalaEligible) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  backgroundColor: Colors.red.shade900,
+                                  content: Text('Hawala orders require minimum ${hawalaMin.toInt()} USDT set by Admin.'),
+                                ),
+                              );
+                              return;
+                            }
+                            Navigator.pop(bottomSheetCtx);
+                            parentContext.push('/deposit?mode=$selectedMode&amount=${amountController.text.trim()}');
+                          },
+                          borderRadius: BorderRadius.circular(16),
+                          child: const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 18),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(Icons.check_circle_rounded, color: Colors.white, size: 20),
+                                SizedBox(width: 10),
+                                Text(
+                                  'CONTINUE TO SELL USDT',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w900,
+                                    letterSpacing: 1.1,
+                                    fontSize: 15,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildQuickAmountChip(
+    String amount,
+    TextEditingController controller,
+    StateSetter setModalState, {
+    String? label,
+  }) {
+    final isSelected = controller.text.trim() == amount;
+    return InkWell(
+      onTap: () {
+        controller.text = amount;
+        setModalState(() {});
+      },
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: isSelected ? const Color(0xFF138808).withValues(alpha: 0.25) : Colors.white.withValues(alpha: 0.05),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: isSelected ? const Color(0xFF138808) : Colors.white.withValues(alpha: 0.12),
+          ),
+        ),
+        child: Text(
+          label ?? '$amount USDT',
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+            color: isSelected ? Colors.greenAccent : Colors.white70,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildModeTile({
+    required String title,
+    required String subtitle,
+    required String badge,
+    required Color badgeColor,
+    required IconData icon,
+    required bool isSelected,
+    required bool isEnabled,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: isEnabled
+              ? (isSelected ? const Color(0xFF138808).withValues(alpha: 0.12) : Colors.white.withValues(alpha: 0.03))
+              : Colors.red.shade900.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: isEnabled
+                ? (isSelected ? const Color(0xFF138808) : Colors.white.withValues(alpha: 0.1))
+                : Colors.red.shade800.withValues(alpha: 0.35),
+            width: isSelected ? 2 : 1,
+          ),
+        ),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: isEnabled
+                    ? (isSelected ? const Color(0xFF138808).withValues(alpha: 0.2) : Colors.white.withValues(alpha: 0.06))
+                    : Colors.red.shade900.withValues(alpha: 0.2),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                icon,
+                color: isEnabled
+                    ? (isSelected ? const Color(0xFF138808) : Colors.white70)
+                    : Colors.redAccent,
+                size: 20,
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                          color: isEnabled ? Colors.white : Colors.white54,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: badgeColor.withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          badge,
+                          style: TextStyle(
+                            fontSize: 9,
+                            fontWeight: FontWeight.bold,
+                            color: badgeColor,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    subtitle,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: isEnabled ? Colors.grey : Colors.red.shade300,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (isSelected)
+              const Icon(Icons.check_circle_rounded, color: Color(0xFF138808), size: 20)
+            else if (!isEnabled)
+              const Icon(Icons.lock_rounded, color: Colors.redAccent, size: 18),
+          ],
+        ),
       ),
     );
   }
@@ -361,20 +940,38 @@ class HomeScreen extends ConsumerWidget {
     );
   }
 
-  void _showBankRequiredDialog(BuildContext context) {
+  void _showBankRequiredDialog(BuildContext parentContext) {
     showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Setup Bank Payout'),
-        content: const Text('Please add your bank or UPI details to receive INR payouts for your USDT deposits.'),
+      context: parentContext,
+      builder: (dialogCtx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Row(
+          children: [
+            Icon(Icons.lock_rounded, color: Colors.orange.shade700, size: 24),
+            const SizedBox(width: 10),
+            const Text(
+              'Setup Bank Account First',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+            ),
+          ],
+        ),
+        content: const Text(
+          'Please configure your payout Bank Account or UPI ID to unlock USDT selling and receive instant INR payouts.',
+          style: TextStyle(fontSize: 14, height: 1.4),
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Later')),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx),
+            child: const Text('Later'),
+          ),
           ElevatedButton(
             onPressed: () {
-              Navigator.pop(context);
-              context.push('/bank-details');
+              Navigator.pop(dialogCtx);
+              if (parentContext.mounted) {
+                parentContext.push('/bank-details');
+              }
             },
-            child: const Text('Add Now'),
+            child: const Text('Configure Bank Now'),
           ),
         ],
       ),

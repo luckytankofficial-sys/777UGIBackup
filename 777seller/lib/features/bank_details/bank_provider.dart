@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:dio/dio.dart';
 import '../../core/network/api_client.dart';
+import '../../core/storage/hive_cache.dart';
 import '../auth/auth_provider.dart';
 
 import 'dart:typed_data';
@@ -22,9 +23,8 @@ class BankDetailsState {
   final String? error;
   final bool isSaved;
 
-  // Verification security
-  final bool isOtpSent;
-  final bool isOtpVerified;
+  // Account Password Verification Guard
+  final bool isPasswordVerified;
 
   BankDetailsState({
     this.accountNumber = '',
@@ -40,8 +40,7 @@ class BankDetailsState {
     this.loading = false,
     this.error,
     this.isSaved = false,
-    this.isOtpSent = false,
-    this.isOtpVerified = false,
+    this.isPasswordVerified = false,
   });
 
   BankDetailsState copyWith({
@@ -58,8 +57,7 @@ class BankDetailsState {
     bool? loading,
     String? error,
     bool? isSaved,
-    bool? isOtpSent,
-    bool? isOtpVerified,
+    bool? isPasswordVerified,
   }) {
     return BankDetailsState(
       accountNumber: accountNumber ?? this.accountNumber,
@@ -75,8 +73,7 @@ class BankDetailsState {
       loading: loading ?? this.loading,
       error: error, // Can clear by passing null
       isSaved: isSaved ?? this.isSaved,
-      isOtpSent: isOtpSent ?? this.isOtpSent,
-      isOtpVerified: isOtpVerified ?? this.isOtpVerified,
+      isPasswordVerified: isPasswordVerified ?? this.isPasswordVerified,
     );
   }
 }
@@ -85,95 +82,134 @@ class BankDetailsNotifier extends StateNotifier<BankDetailsState> {
   final ApiClient _apiClient;
 
   BankDetailsNotifier(this._apiClient) : super(BankDetailsState()) {
+    _loadCachedDetails();
     fetchBankDetails();
   }
 
+  void _loadCachedDetails() {
+    try {
+      final cached = HiveCache.getCachedBankDetails();
+      if (cached.isNotEmpty) {
+        final accNum = (cached['accountNumber'] ?? '').toString();
+        final upi = (cached['upiId'] ?? '').toString();
+        final hasDetails = accNum.isNotEmpty || upi.isNotEmpty;
+        state = state.copyWith(
+          accountNumber: accNum,
+          confirmAccountNumber: accNum,
+          ifscCode: (cached['ifscCode'] ?? '').toString(),
+          accountHolderName: (cached['accountHolderName'] ?? '').toString(),
+          upiId: upi,
+          bankName: (cached['bankName'] ?? '').toString(),
+          upiQrUrl: cached['upiQrUrl']?.toString(),
+          isSaved: hasDetails,
+        );
+      }
+    } catch (_) {}
+  }
+
+  // Fetch Existing Bank Details for Seller
   Future<void> fetchBankDetails() async {
-    state = state.copyWith(loading: true);
+    state = state.copyWith(loading: true, error: null);
     try {
       final response = await _apiClient.dio.get('/api/seller/payout-details');
-      if (response.statusCode == 200 && response.data != null) {
-        final data = response.data;
-        state = BankDetailsState(
-          accountNumber: data['accountNumber'] ?? '',
-          confirmAccountNumber: data['accountNumber'] ?? '',
-          ifscCode: data['ifscCode'] ?? '',
-          accountHolderName: data['accountHolderName'] ?? '',
-          upiId: data['upiId'] ?? '',
-          upiQrUrl: data['upiQrUrl'],
+      if (response.statusCode == 200) {
+        final dynamic raw = response.data;
+        final Map<String, dynamic> data = (raw is Map && raw['bankDetails'] is Map)
+            ? Map<String, dynamic>.from(raw['bankDetails'])
+            : (raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{});
+
+        final accNum = (data['accountNumber'] ?? '').toString();
+        final ifsc = (data['ifscCode'] ?? '').toString();
+        final holder = (data['accountHolderName'] ?? '').toString();
+        final upi = (data['upiId'] ?? '').toString();
+        final bank = (data['bankName'] ?? '').toString();
+        final upiQr = data['upiQrUrl']?.toString();
+
+        final hasDetails = accNum.isNotEmpty || upi.isNotEmpty;
+
+        state = state.copyWith(
+          accountNumber: accNum,
+          confirmAccountNumber: accNum,
+          ifscCode: ifsc,
+          accountHolderName: holder,
+          upiId: upi,
+          bankName: bank,
+          upiQrUrl: upiQr,
+          loading: false,
+          isSaved: hasDetails,
         );
-        if (state.ifscCode.isNotEmpty) {
-          await lookupIfsc(state.ifscCode);
+
+        if (hasDetails) {
+          await HiveCache.cacheBankDetails({
+            'accountNumber': accNum,
+            'ifscCode': ifsc,
+            'accountHolderName': holder,
+            'upiId': upi,
+            'bankName': bank,
+            'upiQrUrl': upiQr,
+          });
         }
       } else {
-        state = BankDetailsState();
+        state = state.copyWith(loading: false);
       }
     } catch (e) {
       state = state.copyWith(loading: false);
     }
   }
 
+  // Lookup Bank Name via IFSC (Razorpay Open API)
   Future<void> lookupIfsc(String ifsc) async {
-    if (ifsc.length < 11) return;
+    final cleanIfsc = ifsc.trim().toUpperCase();
+    if (cleanIfsc.length != 11) return;
+
     try {
-      // Fetch details from razorpay public IFSC API
-      final response = await Dio().get('https://ifsc.razorpay.com/$ifsc');
-      if (response.statusCode == 200 && response.data != null) {
-        final bankName = response.data['BANK'] as String? ?? 'Verified Bank';
-        state = state.copyWith(bankName: bankName, error: null);
+      final dio = Dio();
+      final res = await dio.get('https://ifsc.razorpay.com/$cleanIfsc');
+      if (res.statusCode == 200) {
+        final bank = res.data['BANK'] as String? ?? 'Verified Bank';
+        state = state.copyWith(bankName: bank);
       }
     } catch (e) {
       state = state.copyWith(bankName: 'Self-Declared Bank');
     }
   }
 
-  // Trigger modification OTP
-  Future<bool> sendModificationOtp() async {
+  // Verify the account password before changing payout details
+  Future<bool> verifyModificationPassword(String password) async {
     state = state.copyWith(loading: true, error: null);
     try {
-      // Simulate SMS OTP send
-      await Future.delayed(const Duration(seconds: 1));
-      state = state.copyWith(loading: false, isOtpSent: true);
-      return true;
-    } catch (e) {
-      state = state.copyWith(
-        loading: false,
-        error: 'Failed to send verification code.',
+      final response = await _apiClient.dio.post(
+        '/api/auth/verify-password',
+        data: {'password': password.trim()},
       );
-      return false;
-    }
-  }
-
-  // Verify modification OTP
-  Future<bool> verifyModificationOtp(String otp) async {
-    state = state.copyWith(loading: true, error: null);
-    try {
-      await Future.delayed(const Duration(milliseconds: 500));
-      if (otp == '123456') {
+      if (response.data['success'] == true) {
         state = state.copyWith(
           loading: false,
-          isOtpVerified: true,
-          isOtpSent: false,
+          isPasswordVerified: true,
         );
         return true;
       } else {
         state = state.copyWith(
           loading: false,
-          error: 'Invalid verification code.',
+          error: response.data['error'] ?? 'Incorrect account password.',
         );
         return false;
       }
+    } on DioException catch (e) {
+      final msg = e.response?.data['error'] ?? 'Incorrect account password.';
+      state = state.copyWith(loading: false, error: msg);
+      return false;
     } catch (e) {
-      state = state.copyWith(loading: false, error: 'Verification failed.');
+      state = state.copyWith(loading: false, error: 'Password verification failed.');
       return false;
     }
   }
 
   // Submit Bank/Payout Details
-  Future<bool> saveBankDetails() async {
-    if (!state.isOtpVerified) {
+  Future<bool> saveBankDetails([String? password]) async {
+    if (!state.isPasswordVerified) {
       state = state.copyWith(
-        error: 'OTP verification is mandatory before updating bank details.',
+        error: 'Account password verification is mandatory before updating bank details.',
       );
       return false;
     }
@@ -185,6 +221,7 @@ class BankDetailsNotifier extends StateNotifier<BankDetailsState> {
         'ifscCode': state.ifscCode.trim().toUpperCase(),
         'accountHolderName': state.accountHolderName.trim(),
         'upiId': state.upiId.trim(),
+        if (password != null && password.trim().isNotEmpty) 'password': password.trim(),
       };
 
       final formData = FormData.fromMap(dataMap);
@@ -219,8 +256,15 @@ class BankDetailsNotifier extends StateNotifier<BankDetailsState> {
         state = state.copyWith(
           loading: false,
           isSaved: true,
-          isOtpVerified: false, // Reset OTP guard
+          isPasswordVerified: false, // Reset password guard after success
         );
+        await HiveCache.cacheBankDetails({
+          'accountNumber': state.accountNumber.trim(),
+          'ifscCode': state.ifscCode.trim(),
+          'accountHolderName': state.accountHolderName.trim(),
+          'upiId': state.upiId.trim(),
+          'bankName': state.bankName.trim(),
+        });
         fetchBankDetails();
         return true;
       } else {
@@ -268,7 +312,7 @@ class BankDetailsNotifier extends StateNotifier<BankDetailsState> {
   }
 
   void resetVerification() {
-    state = state.copyWith(isOtpSent: false, isOtpVerified: false, error: null);
+    state = state.copyWith(isPasswordVerified: false, error: null);
   }
 }
 

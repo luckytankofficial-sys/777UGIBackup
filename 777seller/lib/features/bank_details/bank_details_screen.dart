@@ -528,7 +528,7 @@ class _BankDetailsScreenState extends ConsumerState<BankDetailsScreen> {
                       color: Color(0xFF00E676), size: 24),
                   const SizedBox(width: 8),
                   const Text(
-                    'Confirm Modifications',
+                    'Authorize with Account Password',
                     style: TextStyle(
                         color: Color(0xFFF8FAFC),
                         fontSize: 18,
@@ -543,7 +543,7 @@ class _BankDetailsScreenState extends ConsumerState<BankDetailsScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
-                      'Please enter your account password to authorize and apply modifications.',
+                      'Please enter your seller account password to verify your identity and update your payout details.',
                       style: TextStyle(fontSize: 13, color: Color(0xFF94A3B8)),
                     ),
                     const SizedBox(height: 16),
@@ -552,7 +552,7 @@ class _BankDetailsScreenState extends ConsumerState<BankDetailsScreen> {
                       obscureText: !_isPasswordVisible,
                       style: const TextStyle(color: Color(0xFFF8FAFC)),
                       decoration: InputDecoration(
-                        labelText: 'Enter Password',
+                        labelText: 'Seller Account Password',
                         labelStyle: const TextStyle(color: Color(0xFF94A3B8)),
                         hintText: '••••••',
                         hintStyle: const TextStyle(color: Color(0xFF475569)),
@@ -641,10 +641,10 @@ class _BankDetailsScreenState extends ConsumerState<BankDetailsScreen> {
   Future<void> _verifyPasswordAndSave(BuildContext dialogContext) async {
     if (!_passwordFormKey.currentState!.validate()) return;
 
-    // Simulate OTP verification step so notifier becomes verified
+    // Verify the entered account password on the backend.
     final verified = await ref
         .read(bankDetailsNotifierProvider.notifier)
-        .verifyModificationOtp('123456');
+        .verifyModificationPassword(_passwordController.text.trim());
 
     if (verified) {
       if (_primaryMethod == 'hawala') {
@@ -666,7 +666,7 @@ class _BankDetailsScreenState extends ConsumerState<BankDetailsScreen> {
       } else {
         final saved = await ref
             .read(bankDetailsNotifierProvider.notifier)
-            .saveBankDetails();
+            .saveBankDetails(_passwordController.text.trim());
         if (dialogContext.mounted) {
           Navigator.pop(dialogContext); // Always close dialog!
         }
@@ -703,6 +703,28 @@ class _BankDetailsScreenState extends ConsumerState<BankDetailsScreen> {
   @override
   Widget build(BuildContext context) {
     final bankState = ref.watch(bankDetailsNotifierProvider);
+
+    ref.listen<BankDetailsState>(bankDetailsNotifierProvider, (previous, next) {
+      if (_accountNumberController.text.isEmpty && next.accountNumber.isNotEmpty) {
+        _accountNumberController.text = next.accountNumber;
+        _confirmAccountNumberController.text = next.accountNumber;
+      }
+      if (_ifscController.text.isEmpty && next.ifscCode.isNotEmpty) {
+        _ifscController.text = next.ifscCode;
+      }
+      if (_holderNameController.text.isEmpty && next.accountHolderName.isNotEmpty) {
+        _holderNameController.text = next.accountHolderName;
+      }
+      if (_upiIdController.text.isEmpty && next.upiId.isNotEmpty) {
+        _upiIdController.text = next.upiId;
+      }
+      if (next.bankName.isNotEmpty && (_selectedBankName == null || _selectedBankName!.isEmpty)) {
+        setState(() => _selectedBankName = next.bankName);
+      }
+      if (next.upiId.isNotEmpty && next.accountNumber.isEmpty && _primaryMethod != 'upi') {
+        setState(() => _primaryMethod = 'upi');
+      }
+    });
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bgClr = isDark ? const Color(0xFF0B0F19) : const Color(0xFFF8F9FA);

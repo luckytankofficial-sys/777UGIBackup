@@ -33,6 +33,18 @@ class HiveCache {
     return {};
   }
 
+  static Future<void> cacheBankDetails(Map<String, dynamic> bankDetails) async {
+    await settingsBox.put('cached_bank_details', bankDetails);
+  }
+
+  static Map<String, dynamic> getCachedBankDetails() {
+    final dynamic val = settingsBox.get('cached_bank_details');
+    if (val is Map) {
+      return Map<String, dynamic>.from(val);
+    }
+    return {};
+  }
+
   static Future<void> clearAll() async {
     await settingsBox.clear();
     await notificationsBox.clear();
