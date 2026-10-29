@@ -59,7 +59,7 @@ class SettingsNotifier extends StateNotifier<SettingsData> {
 
   void startPolling() {
     _pollingTimer?.cancel();
-    _pollingTimer = Timer.periodic(const Duration(seconds: 15), (timer) {
+    _pollingTimer = Timer.periodic(const Duration(seconds: 2), (timer) {
       fetchSettings(isPolling: true);
     });
   }
@@ -69,8 +69,8 @@ class SettingsNotifier extends StateNotifier<SettingsData> {
       state = state.copyWith(loading: true);
     }
     try {
-      debugPrint('[RateProvider] Calling GET /api/public/settings...');
-      final response = await _apiClient.dio.get('/api/public/settings');
+      final cacheBuster = DateTime.now().millisecondsSinceEpoch;
+      final response = await _apiClient.dio.get('/api/public/settings?_t=$cacheBuster');
       debugPrint('[RateProvider] Got settings response: ${response.statusCode}, ${response.data}');
       if (response.statusCode == 200 && response.data != null) {
         final rate =
