@@ -3,6 +3,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/env_config.dart';
 import 'core/router/app_router.dart';
+import 'core/services/notification_service.dart';
 import 'core/storage/hive_cache.dart';
 import 'core/theme/theme.dart';
 import 'core/theme/theme_provider.dart';
@@ -14,6 +15,7 @@ void main() async {
   // Initialize configurations and caches
   await EnvConfig.initialize();
   await HiveCache.initialize();
+  await NotificationService.instance.initialize();
 
   runApp(
     const ProviderScope(

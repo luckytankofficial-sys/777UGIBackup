@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../core/router/app_router.dart';
+import '../../core/services/notification_service.dart';
 import '../../core/storage/hive_cache.dart';
 import '../transactions/transactions_provider.dart';
 
@@ -152,15 +153,29 @@ class NotificationsNotifier extends StateNotifier<List<NotificationItem>> {
 
       items.add(notifItem);
 
-      // Trigger real-time in-app floating banner if this is a live update
+      // Trigger real-time OS notification + in-app floating banner if this is a live update
       if (!_isInitialSync && !isAlerted) {
         HiveCache.notificationsBox.put('alerted_$id', true);
         if (type == 'approved' || type == 'rejected') {
           _showInAppAlert(notifItem);
+          NotificationService.instance.showNotification(
+            id: notifItem.id.hashCode,
+            title: notifItem.title,
+            body: notifItem.body,
+            isApproved: type == 'approved',
+          );
         }
       } else if (_isInitialSync) {
-        // On cold start, record existing transactions as alerted to avoid popup storms
         HiveCache.notificationsBox.put('alerted_$id', true);
+        // If there is an unread approved or rejected transaction, also post to Android notification tray
+        if (!isRead && (type == 'approved' || type == 'rejected')) {
+          NotificationService.instance.showNotification(
+            id: notifItem.id.hashCode,
+            title: notifItem.title,
+            body: notifItem.body,
+            isApproved: type == 'approved',
+          );
+        }
       }
     }
 
