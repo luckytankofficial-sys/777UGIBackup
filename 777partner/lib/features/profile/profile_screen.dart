@@ -459,30 +459,50 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                     return;
                                   }
 
-                                  setSheetState(() => _isSavingBank = true);
-                                  final service = ref.read(partnerActionServiceProvider);
-                                  final success = await service.saveBankDetails(
-                                    bankName: bName,
-                                    accountHolderName: holder,
-                                    accountNumber: acc,
-                                    ifscCode: ifsc,
-                                    upiId: _upiController.text.trim(),
-                                  );
-                                  setSheetState(() => _isSavingBank = false);
-
-                                  if (!ctx.mounted) return;
-                                  Navigator.pop(ctx);
-
-                                  ref.invalidate(partnerBankDetailsProvider);
-                                  ref.invalidate(partnerDashboardProvider);
-
-                                  if (mounted) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: Text(success ? "Payout Bank Details Saved Successfully!" : "Failed to save bank details"),
-                                        backgroundColor: success ? AppTheme.mintGreen : AppTheme.dangerRed,
-                                      ),
+                                  try {
+                                    setSheetState(() => _isSavingBank = true);
+                                    final service = ref.read(partnerActionServiceProvider);
+                                    final success = await service.saveBankDetails(
+                                      bankName: bName,
+                                      accountHolderName: holder,
+                                      accountNumber: acc,
+                                      ifscCode: ifsc,
+                                      upiId: _upiController.text.trim(),
                                     );
+
+                                    if (!ctx.mounted) return;
+
+                                    if (success) {
+                                      Navigator.pop(ctx);
+                                      ref.invalidate(partnerBankDetailsProvider);
+                                      ref.invalidate(partnerDashboardProvider);
+                                      if (mounted) {
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          const SnackBar(
+                                            content: Text("Payout Bank Details Saved Successfully!"),
+                                            backgroundColor: AppTheme.mintGreen,
+                                          ),
+                                        );
+                                      }
+                                    } else {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        const SnackBar(
+                                          content: Text("Failed to save bank details. Please verify your connection."),
+                                          backgroundColor: AppTheme.dangerRed,
+                                        ),
+                                      );
+                                    }
+                                  } catch (err) {
+                                    if (mounted) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(
+                                          content: Text("Error: $err"),
+                                          backgroundColor: AppTheme.dangerRed,
+                                        ),
+                                      );
+                                    }
+                                  } finally {
+                                    setSheetState(() => _isSavingBank = false);
                                   }
                                 },
                           child: _isSavingBank
@@ -544,6 +564,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final auth = ref.watch(authControllerProvider);
     final bankAsync = ref.watch(partnerBankDetailsProvider);
     final withdrawalsAsync = ref.watch(partnerWithdrawalsProvider);
+
+    bankAsync.whenData((bank) {
+      if (bank.isNotEmpty) {
+        _populateExistingBankDetails(bank);
+      }
+    });
 
     final dashboardAsync = ref.watch(partnerDashboardProvider);
     final String partnerName = auth.name ?? "Partner Agent";

@@ -230,20 +230,25 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            "Hello, $partnerName 👋",
-                            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppTheme.darkTextPrimary),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            "VIP Agent Tier • $referralCode • ${commPercent.toStringAsFixed(2)}% Comm",
-                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.primaryLight),
-                          ),
-                        ],
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              "Hello, $partnerName 👋",
+                              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppTheme.darkTextPrimary),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              "VIP Agent Tier • $referralCode • ${commPercent.toStringAsFixed(2)}% Comm",
+                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.primaryLight),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
                       ),
+                      const SizedBox(width: 8),
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                         decoration: BoxDecoration(
@@ -342,12 +347,15 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                               child: const Icon(Icons.event_available_rounded, size: 14, color: Colors.white),
                             ),
                             const SizedBox(width: 8),
-                            Text(
-                              "Automatic Payout: Every Sunday 10:00 PM IST",
-                              style: TextStyle(
-                                color: Colors.white.withValues(alpha: 0.95),
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
+                            Expanded(
+                              child: Text(
+                                "Automatic Payout: Every Sunday 10:00 PM IST",
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.95),
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                                overflow: TextOverflow.ellipsis,
                               ),
                             ),
                           ],

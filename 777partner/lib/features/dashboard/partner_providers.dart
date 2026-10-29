@@ -92,28 +92,35 @@ class PartnerActionService {
     required String ifscCode,
     String? upiId,
   }) async {
-    final auth = _ref.read(authControllerProvider);
-    final partnerId = auth.partnerId;
-    if (partnerId == null) return false;
-
-    final res = await _dio.post(
-      "/partner/bank-details",
-      data: {
-        "partnerId": partnerId,
-        "bankName": bankName,
-        "accountHolderName": accountHolderName,
-        "accountNumber": accountNumber,
-        "ifscCode": ifscCode,
-        "upiId": upiId ?? "",
-      },
-    );
-
-    if (res.data["success"] == true) {
-      _ref.invalidate(partnerBankDetailsProvider);
-      _ref.invalidate(partnerDashboardProvider);
-      return true;
+    String? partnerId = _ref.read(authControllerProvider).partnerId;
+    if (partnerId == null || partnerId.isEmpty) {
+      final d = _ref.read(partnerDashboardProvider).asData?.value;
+      partnerId = d?["partner"]?["id"]?.toString() ?? d?["partner"]?["_id"]?.toString();
     }
-    return false;
+    if (partnerId == null || partnerId.isEmpty) return false;
+
+    try {
+      final res = await _dio.post(
+        "/partner/bank-details",
+        data: {
+          "partnerId": partnerId,
+          "bankName": bankName,
+          "accountHolderName": accountHolderName,
+          "accountNumber": accountNumber,
+          "ifscCode": ifscCode,
+          "upiId": upiId ?? "",
+        },
+      );
+
+      if (res.data["success"] == true) {
+        _ref.invalidate(partnerBankDetailsProvider);
+        _ref.invalidate(partnerDashboardProvider);
+        return true;
+      }
+      return false;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<Map<String, dynamic>> requestWithdrawal({

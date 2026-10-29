@@ -2,7 +2,6 @@ import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "../../core/theme/theme.dart";
 import "../dashboard/dashboard_screen.dart";
-import "../dashboard/partner_providers.dart";
 import "../merchants/merchants_screen.dart";
 import "../onboard/onboard_seller_screen.dart";
 import "../transactions/transactions_screen.dart";
@@ -18,67 +17,15 @@ class MainShellScreen extends ConsumerStatefulWidget {
 class _MainShellScreenState extends ConsumerState<MainShellScreen> {
   int _currentIndex = 0;
 
-  void _onItemTapped(int index, bool isBankComplete) {
-    if (index == 2 && !isBankComplete) {
-      _showBankRequiredDialog();
-      return;
-    }
+  void _onItemTapped(int index) {
     setState(() => _currentIndex = index);
-  }
-
-  void _showBankRequiredDialog() {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppTheme.darkSurfaceColor,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Row(
-          children: [
-            Icon(Icons.lock_rounded, color: AppTheme.warning, size: 24),
-            SizedBox(width: 10),
-            Text(
-              "Setup Bank Account First",
-              style: TextStyle(color: AppTheme.darkTextPrimary, fontWeight: FontWeight.bold, fontSize: 18),
-            ),
-          ],
-        ),
-        content: const Text(
-          "Admin onboards partners without bank details. Please configure your payout Bank Account or UPI ID in Profile to unlock merchant onboarding and receive commission payouts.",
-          style: TextStyle(color: AppTheme.darkTextSecondary, fontSize: 14, height: 1.4),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text("Later"),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-              setState(() => _currentIndex = 4); // Go to Profile
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppTheme.primaryColor,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-            ),
-            child: const Text("Configure Bank Now"),
-          ),
-        ],
-      ),
-    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final dashboardAsync = ref.watch(partnerDashboardProvider);
-    final data = dashboardAsync.asData?.value;
-    final bank = data?["partner"]?["bankDetails"] as Map<String, dynamic>? ?? {};
-    final hasAccount = (bank["accountNumber"]?.toString().trim().isNotEmpty ?? false);
-    final hasUpi = (bank["upiId"]?.toString().trim().isNotEmpty ?? false);
-    final isBankComplete = hasAccount || hasUpi;
-
     final List<Widget> screens = [
       DashboardScreen(
-        onNavigateToOnboard: () => _onItemTapped(2, isBankComplete),
+        onNavigateToOnboard: () => _onItemTapped(2),
         onNavigateToProfile: () => setState(() => _currentIndex = 4),
         onNavigateToMerchants: () => setState(() => _currentIndex = 1),
       ),
@@ -121,14 +68,14 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
               children: [
-                _buildNavItem(0, Icons.dashboard_rounded, "Dashboard", isBankComplete),
-                _buildNavItem(1, Icons.storefront_rounded, "Merchants", isBankComplete),
+                _buildNavItem(0, Icons.dashboard_rounded, "Dashboard"),
+                _buildNavItem(1, Icons.storefront_rounded, "Merchants"),
 
                 // ==============================================================
                 // ⭐ HIGHLIGHTED ONBOARD CENTER BUTTON (Seller App Style) ⭐
                 // ==============================================================
                 GestureDetector(
-                  onTap: () => _onItemTapped(2, isBankComplete),
+                  onTap: () => _onItemTapped(2),
                   behavior: HitTestBehavior.opaque,
                   child: Container(
                     height: 50,
@@ -148,16 +95,16 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> {
                         ),
                       ],
                     ),
-                    child: Row(
+                    child: const Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(
-                          isBankComplete ? Icons.person_add_alt_1_rounded : Icons.lock_outline_rounded,
+                          Icons.person_add_alt_1_rounded,
                           color: Colors.white,
                           size: 20,
                         ),
-                        const SizedBox(width: 6),
-                        const Text(
+                        SizedBox(width: 6),
+                        Text(
                           "ONBOARD",
                           style: TextStyle(
                             color: Colors.white,
@@ -171,8 +118,8 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> {
                   ),
                 ),
 
-                _buildNavItem(3, Icons.receipt_long_rounded, "Ledger", isBankComplete),
-                _buildNavItem(4, Icons.person_rounded, "Profile", isBankComplete),
+                _buildNavItem(3, Icons.receipt_long_rounded, "Ledger"),
+                _buildNavItem(4, Icons.person_rounded, "Profile"),
               ],
             ),
           ),
@@ -181,10 +128,10 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> {
     );
   }
 
-  Widget _buildNavItem(int index, IconData icon, String label, bool isBankComplete) {
+  Widget _buildNavItem(int index, IconData icon, String label) {
     final isSelected = _currentIndex == index;
     return GestureDetector(
-      onTap: () => _onItemTapped(index, isBankComplete),
+      onTap: () => _onItemTapped(index),
       behavior: HitTestBehavior.opaque,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 250),
