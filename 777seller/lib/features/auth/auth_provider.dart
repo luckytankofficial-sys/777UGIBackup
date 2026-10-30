@@ -3,6 +3,7 @@ import 'package:dio/dio.dart';
 import '../../core/models/user_model.dart';
 import '../../core/network/api_client.dart';
 import '../../core/storage/secure_storage.dart';
+import '../../core/storage/hive_cache.dart';
 
 // Access secure storage provider
 final secureStorageProvider = Provider<SecureStorage>((ref) => SecureStorage());
@@ -221,6 +222,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
           accessToken: token,
         );
         await _secureStorage.clearTempPhone();
+        await HiveCache.clearLegacyCache();
 
         state = AuthState(
           user: user,
@@ -322,8 +324,10 @@ class AuthNotifier extends StateNotifier<AuthState> {
   }
 
   Future<void> logout() async {
+    final currentUserId = state.user?.id;
     await _secureStorage.clearTokens();
     await _secureStorage.clearTempPhone();
+    await HiveCache.clearUserSession(currentUserId);
     state = AuthState(isInitialized: true);
   }
 }

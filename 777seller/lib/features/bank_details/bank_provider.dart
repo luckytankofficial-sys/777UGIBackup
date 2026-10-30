@@ -80,15 +80,41 @@ class BankDetailsState {
 
 class BankDetailsNotifier extends StateNotifier<BankDetailsState> {
   final ApiClient _apiClient;
+  final Ref _ref;
 
-  BankDetailsNotifier(this._apiClient) : super(BankDetailsState()) {
-    _loadCachedDetails();
-    fetchBankDetails();
+  BankDetailsNotifier(this._apiClient, this._ref) : super(BankDetailsState()) {
+    // Listen to user changes (login / logout / account switch)
+    _ref.listen(authProvider, (previous, next) {
+      final prevUser = previous?.user;
+      final nextUser = next.user;
+      if (nextUser != null && nextUser.id.isNotEmpty) {
+        if (prevUser?.id != nextUser.id) {
+          // Clean reset for new user
+          state = BankDetailsState();
+          _loadCachedDetails(nextUser.id);
+          fetchBankDetails();
+        }
+      } else {
+        // User logged out
+        state = BankDetailsState();
+      }
+    });
+
+    final currentUser = _ref.read(authProvider).user;
+    if (currentUser != null && currentUser.id.isNotEmpty) {
+      _loadCachedDetails(currentUser.id);
+      fetchBankDetails();
+    }
   }
 
-  void _loadCachedDetails() {
+  void _loadCachedDetails([String? userId]) {
     try {
-      final cached = HiveCache.getCachedBankDetails();
+      final uid = userId ?? _ref.read(authProvider).user?.id;
+      if (uid == null || uid.isEmpty) {
+        state = BankDetailsState();
+        return;
+      }
+      final cached = HiveCache.getCachedBankDetails(userId: uid);
       if (cached.isNotEmpty) {
         final accNum = (cached['accountNumber'] ?? '').toString();
         final upi = (cached['upiId'] ?? '').toString();
@@ -103,12 +129,20 @@ class BankDetailsNotifier extends StateNotifier<BankDetailsState> {
           upiQrUrl: cached['upiQrUrl']?.toString(),
           isSaved: hasDetails,
         );
+      } else {
+        state = BankDetailsState();
       }
     } catch (_) {}
   }
 
   // Fetch Existing Bank Details for Seller
   Future<void> fetchBankDetails() async {
+    final uid = _ref.read(authProvider).user?.id;
+    if (uid == null || uid.isEmpty) {
+      state = BankDetailsState();
+      return;
+    }
+
     state = state.copyWith(loading: true, error: null);
     try {
       final response = await _apiClient.dio.get('/api/seller/payout-details');
@@ -147,7 +181,10 @@ class BankDetailsNotifier extends StateNotifier<BankDetailsState> {
             'upiId': upi,
             'bankName': bank,
             'upiQrUrl': upiQr,
-          });
+          }, userId: uid);
+        } else {
+          // When account has no bank details, ensure user cache is completely clean
+          await HiveCache.clearUserSession(uid);
         }
       } else {
         state = state.copyWith(loading: false);
@@ -258,13 +295,16 @@ class BankDetailsNotifier extends StateNotifier<BankDetailsState> {
           isSaved: true,
           isPasswordVerified: false, // Reset password guard after success
         );
-        await HiveCache.cacheBankDetails({
-          'accountNumber': state.accountNumber.trim(),
-          'ifscCode': state.ifscCode.trim(),
-          'accountHolderName': state.accountHolderName.trim(),
-          'upiId': state.upiId.trim(),
-          'bankName': state.bankName.trim(),
-        });
+        final uid = _ref.read(authProvider).user?.id;
+        if (uid != null && uid.isNotEmpty) {
+          await HiveCache.cacheBankDetails({
+            'accountNumber': state.accountNumber.trim(),
+            'ifscCode': state.ifscCode.trim(),
+            'accountHolderName': state.accountHolderName.trim(),
+            'upiId': state.upiId.trim(),
+            'bankName': state.bankName.trim(),
+          }, userId: uid);
+        }
         fetchBankDetails();
         return true;
       } else {
@@ -314,10 +354,14 @@ class BankDetailsNotifier extends StateNotifier<BankDetailsState> {
   void resetVerification() {
     state = state.copyWith(isPasswordVerified: false, error: null);
   }
+
+  void reset() {
+    state = BankDetailsState();
+  }
 }
 
 final bankDetailsNotifierProvider =
     StateNotifierProvider<BankDetailsNotifier, BankDetailsState>((ref) {
       final client = ref.watch(apiClientProvider);
-      return BankDetailsNotifier(client);
+      return BankDetailsNotifier(client, ref);
     });
