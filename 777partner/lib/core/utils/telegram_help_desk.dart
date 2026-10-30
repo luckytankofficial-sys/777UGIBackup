@@ -6,7 +6,7 @@ import "package:url_launcher/url_launcher.dart";
 class TelegramHelpDesk {
   static String cleanUsername(String? username) {
     if (username == null || username.trim().isEmpty) {
-      return "therockymerchant";
+      return "G_777_agent_desk";
     }
     return username
         .replaceAll("@", "")

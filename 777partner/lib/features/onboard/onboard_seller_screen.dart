@@ -721,7 +721,7 @@ Please ensure you provide valid credentials during onboarding.""";
                       IconButton.filled(
                         icon: const Icon(Icons.arrow_forward_rounded, color: Colors.white, size: 18),
                         onPressed: () {
-                          final tgDesk = dashboardAsync.value?["support"]?["telegramAgent"]?.toString() ?? "therockymerchant";
+                          final tgDesk = dashboardAsync.value?["support"]?["telegramAgent"]?.toString() ?? "G_777_agent_desk";
                           TelegramHelpDesk.launchDesk(
                             partnerName: partnerName,
                             referralCode: referralCode,
@@ -1165,7 +1165,7 @@ Please ensure you provide valid credentials during onboarding.""";
           // 3. Help Desk Button
           OutlinedButton.icon(
             onPressed: () {
-              final tgDesk = partner["support"]?["telegramAgent"]?.toString() ?? "therockymerchant";
+              final tgDesk = partner["support"]?["telegramAgent"]?.toString() ?? "G_777_agent_desk";
               TelegramHelpDesk.launchDesk(
                 partnerName: partnerName,
                 referralCode: referralCode,

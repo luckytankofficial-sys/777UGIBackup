@@ -231,7 +231,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         name: nameController.text.trim(),
                         email: emailController.text.trim(),
                         phone: phoneController.text.trim(),
-                        telegramUsername: "therockymerchant",
+                        telegramUsername: "G_777_agent_desk",
                         context: context,
                       );
                     },

@@ -996,7 +996,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             // 24/7 Agent Help Desk
             InkWell(
               onTap: () {
-                final tgDesk = ref.read(partnerDashboardProvider).value?["support"]?["telegramAgent"]?.toString() ?? "therockymerchant";
+                final tgDesk = ref.read(partnerDashboardProvider).value?["support"]?["telegramAgent"]?.toString() ?? "G_777_agent_desk";
                 TelegramHelpDesk.launchDesk(
                   partnerName: partnerName,
                   referralCode: referralCode,
