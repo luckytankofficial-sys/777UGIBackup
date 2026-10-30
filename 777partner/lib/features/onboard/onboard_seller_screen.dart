@@ -307,19 +307,18 @@ class _OnboardSellerScreenState extends ConsumerState<OnboardSellerScreen> {
   Future<void> _shareWhatsApp(String referralLink, String referralCode) async {
     final msg = """🚀 777 USDT Gateway India
 
-💱 USDT Selling & Trading Services
+💱 Official Merchant & Seller Portal
 
-Looking to explore USDT services?
-Create your account with 777 USDT Gateway India and discover what the platform offers.
+Welcome to 777 Gateway. Complete your merchant registration at our official secure portal below to begin selling USDT:
 
-🔗 Join / Register Here:
+🔗 Official Registration Portal:
 $referralLink
 
-⚡ Simple Registration
-🌐 Easy Platform Access
-📲 Get Started Online
+⚡ Instant Account Setup
+🌐 Direct INR Settlement to Bank / UPI
+📲 Dedicated Desk Support
 
-Please review the platform details and eligibility requirements before using the service.""";
+Please ensure you provide valid credentials during onboarding.""";
 
     final encoded = Uri.encodeComponent(msg);
     final nativeUri = Uri.parse("whatsapp://send?text=$encoded");
@@ -344,19 +343,18 @@ Please review the platform details and eligibility requirements before using the
   Future<void> _shareTelegram(String referralLink, String referralCode) async {
     final msg = """🚀 777 USDT Gateway India
 
-💱 USDT Selling & Trading Services
+💱 Official Merchant & Seller Portal
 
-Looking to explore USDT services?
-Create your account with 777 USDT Gateway India and discover what the platform offers.
+Welcome to 777 Gateway. Complete your merchant registration at our official secure portal below to begin selling USDT:
 
-🔗 Join / Register Here:
+🔗 Official Registration Portal:
 $referralLink
 
-⚡ Simple Registration
-🌐 Easy Platform Access
-📲 Get Started Online
+⚡ Instant Account Setup
+🌐 Direct INR Settlement to Bank / UPI
+📲 Dedicated Desk Support
 
-Please review the platform details and eligibility requirements before using the service.""";
+Please ensure you provide valid credentials during onboarding.""";
 
     final encoded = Uri.encodeComponent(msg);
     final nativeUri = Uri.parse("tg://msg?text=$encoded");

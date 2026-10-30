@@ -231,17 +231,17 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
               ),
               const SizedBox(height: 16),
 
-              // Referral / Agent Code
+              // Partner / Agent Code
               TextFormField(
                 controller: _refCodeController,
                 textCapitalization: TextCapitalization.characters,
                 style: TextStyle(color: textPrim),
                 decoration: InputDecoration(
-                  labelText: 'Referral / Agent Code (Optional)',
+                  labelText: 'Partner / Agent Code (Optional)',
                   labelStyle: TextStyle(color: textSec),
                   hintText: 'e.g. AGT_B37EC5',
                   hintStyle: TextStyle(color: textSec.withValues(alpha: 0.7)),
-                  prefixIcon: Icon(Icons.card_giftcard, color: purpleAccent),
+                  prefixIcon: Icon(Icons.badge_outlined, color: purpleAccent),
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                 ),
               ),
