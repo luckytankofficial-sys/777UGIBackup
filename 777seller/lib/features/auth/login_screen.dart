@@ -3,6 +3,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'auth_provider.dart';
+import '../home/rate_provider.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -326,12 +327,25 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   final message = "Hello Support,\n\nI have forgotten my password for my 777 Gateway Seller account.\n\nMy registered email address is: $email\n\nPlease reset my password to the following new password: $newPass\n\nThank you.";
                   final encodedMessage = Uri.encodeComponent(message);
                   
-                  String supportUsername = "G_777_bot";
+                  final settings = ref.read(rateSettingsProvider);
+                  var supportUsername = settings.supportTelegramSeller.trim();
+                  if (supportUsername.startsWith('https://t.me/')) supportUsername = supportUsername.replaceFirst('https://t.me/', '');
+                  if (supportUsername.startsWith('http://t.me/')) supportUsername = supportUsername.replaceFirst('http://t.me/', '');
+                  if (supportUsername.startsWith('@')) supportUsername = supportUsername.substring(1);
+                  if (supportUsername.contains('?')) supportUsername = supportUsername.split('?').first;
+                  supportUsername = supportUsername.replaceAll('/', '').trim();
+                  if (supportUsername.isEmpty) supportUsername = "HelpDesk_777";
 
-                  final telegramUrl = Uri.parse("https://t.me/$supportUsername?text=$encodedMessage");
-                  
-                  if (await canLaunchUrl(telegramUrl)) {
-                    await launchUrl(telegramUrl, mode: LaunchMode.externalApplication);
+                  final nativeUrl = Uri.parse("tg://resolve?domain=$supportUsername&text=$encodedMessage");
+                  final webUrl = Uri.parse("https://t.me/$supportUsername?text=$encodedMessage");
+
+                  try {
+                    final launched = await launchUrl(nativeUrl, mode: LaunchMode.externalNonBrowserApplication);
+                    if (!launched) await launchUrl(webUrl, mode: LaunchMode.externalApplication);
+                  } catch (_) {
+                    try {
+                      await launchUrl(webUrl, mode: LaunchMode.externalApplication);
+                    } catch (_) {}
                   }
                   if (ctx.mounted) {
                     Navigator.pop(ctx);

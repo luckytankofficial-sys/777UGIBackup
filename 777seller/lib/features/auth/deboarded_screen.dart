@@ -2,12 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/theme/theme.dart';
+import '../home/rate_provider.dart';
 import 'auth_provider.dart';
 
 class DeboardedScreen extends ConsumerWidget {
   const DeboardedScreen({super.key});
 
-  static const String telegramSupportUrl = 'https://t.me/G_777_hawala_desk';
+  static const String defaultTelegramUrl = 'https://t.me/HelpDesk_777';
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -181,9 +182,25 @@ class DeboardedScreen extends ConsumerWidget {
                     height: 52,
                     child: ElevatedButton.icon(
                       onPressed: () async {
-                        final uri = Uri.parse(telegramSupportUrl);
-                        if (await canLaunchUrl(uri)) {
-                          await launchUrl(uri, mode: LaunchMode.externalApplication);
+                        final settings = ref.read(rateSettingsProvider);
+                        var handle = settings.supportTelegramSeller.trim();
+                        if (handle.startsWith('https://t.me/')) handle = handle.replaceFirst('https://t.me/', '');
+                        if (handle.startsWith('http://t.me/')) handle = handle.replaceFirst('http://t.me/', '');
+                        if (handle.startsWith('@')) handle = handle.substring(1);
+                        if (handle.contains('?')) handle = handle.split('?').first;
+                        handle = handle.replaceAll('/', '').trim();
+                        if (handle.isEmpty) handle = 'HelpDesk_777';
+
+                        final nativeUri = Uri.parse('tg://resolve?domain=$handle');
+                        final webUri = Uri.parse('https://t.me/$handle');
+
+                        try {
+                          final launched = await launchUrl(nativeUri, mode: LaunchMode.externalNonBrowserApplication);
+                          if (!launched) await launchUrl(webUri, mode: LaunchMode.externalApplication);
+                        } catch (_) {
+                          try {
+                            await launchUrl(webUri, mode: LaunchMode.externalApplication);
+                          } catch (_) {}
                         }
                       },
                       style: ElevatedButton.styleFrom(

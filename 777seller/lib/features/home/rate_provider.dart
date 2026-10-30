@@ -12,6 +12,9 @@ class SettingsData {
   final String hawalaTelegramHandle;
   final String hawalaWhatsappNumber;
   final double hawalaMinLimit;
+  final String supportTelegramSeller;
+  final String supportNotice;
+  final String telegramLink;
   final bool loading;
   final String? error;
 
@@ -22,6 +25,9 @@ class SettingsData {
     this.hawalaTelegramHandle = 'G_777_hawala_desk',
     this.hawalaWhatsappNumber = '+919876543210',
     this.hawalaMinLimit = 2000.0,
+    this.supportTelegramSeller = 'https://t.me/G_777_bot',
+    this.supportNotice = '24x7 Official Support Desk Active',
+    this.telegramLink = 'https://t.me/ugi777_official',
     this.loading = false,
     this.error,
   });
@@ -33,6 +39,9 @@ class SettingsData {
     String? hawalaTelegramHandle,
     String? hawalaWhatsappNumber,
     double? hawalaMinLimit,
+    String? supportTelegramSeller,
+    String? supportNotice,
+    String? telegramLink,
     bool? loading,
     String? error,
   }) {
@@ -43,6 +52,9 @@ class SettingsData {
       hawalaTelegramHandle: hawalaTelegramHandle ?? this.hawalaTelegramHandle,
       hawalaWhatsappNumber: hawalaWhatsappNumber ?? this.hawalaWhatsappNumber,
       hawalaMinLimit: hawalaMinLimit ?? this.hawalaMinLimit,
+      supportTelegramSeller: supportTelegramSeller ?? this.supportTelegramSeller,
+      supportNotice: supportNotice ?? this.supportNotice,
+      telegramLink: telegramLink ?? this.telegramLink,
       loading: loading ?? this.loading,
       error: error,
     );
@@ -89,6 +101,9 @@ class SettingsNotifier extends StateNotifier<SettingsData> {
         final hawalaTg = response.data['hawalaTelegramHandle'] as String? ?? 'G_777_hawala_desk';
         final hawalaWa = response.data['hawalaWhatsappNumber'] as String? ?? '+919876543210';
         final hawalaMin = (response.data['hawalaMinLimit'] as num?)?.toDouble() ?? 2000.0;
+        final supportTg = (response.data['supportTelegramSeller'] ?? 'https://t.me/G_777_bot').toString();
+        final supportNotice = (response.data['supportNotice'] ?? '24x7 Official Support Desk Active').toString();
+        final tgLink = (response.data['telegramLink'] ?? 'https://t.me/ugi777_official').toString();
 
         // Persist to local disk cache immediately
         HiveCache.cacheExchangeRate(rate);
@@ -101,6 +116,9 @@ class SettingsNotifier extends StateNotifier<SettingsData> {
           hawalaTelegramHandle: hawalaTg,
           hawalaWhatsappNumber: hawalaWa,
           hawalaMinLimit: hawalaMin,
+          supportTelegramSeller: supportTg,
+          supportNotice: supportNotice,
+          telegramLink: tgLink,
           loading: false,
         );
       }
@@ -127,3 +145,6 @@ final settingsNotifierProvider =
       final client = ref.watch(apiClientProvider);
       return SettingsNotifier(client);
     });
+
+final rateSettingsProvider = settingsNotifierProvider;
+

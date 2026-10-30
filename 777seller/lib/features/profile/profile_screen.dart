@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/theme/theme_provider.dart';
 import '../../shared/widgets/app_scaffold.dart';
 import '../auth/auth_provider.dart';
+import '../home/rate_provider.dart';
 import 'locale_provider.dart';
 
 class ProfileScreen extends ConsumerStatefulWidget {
@@ -17,18 +19,36 @@ class ProfileScreen extends ConsumerStatefulWidget {
 class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
   Future<void> _launchTelegram() async {
-    final url = Uri.parse('https://t.me/Gateway777Support');
+    final settings = ref.read(rateSettingsProvider);
+    var handle = settings.supportTelegramSeller.trim();
+    if (handle.startsWith('https://t.me/')) handle = handle.replaceFirst('https://t.me/', '');
+    if (handle.startsWith('http://t.me/')) handle = handle.replaceFirst('http://t.me/', '');
+    if (handle.startsWith('@')) handle = handle.substring(1);
+    if (handle.contains('?')) handle = handle.split('?').first;
+    handle = handle.replaceAll('/', '').trim();
+    if (handle.isEmpty) handle = 'HelpDesk_777';
+
+    final nativeUri = Uri.parse('tg://resolve?domain=$handle');
+    final webUri = Uri.parse('https://t.me/$handle');
+
     try {
-      if (await canLaunchUrl(url)) {
-        await launchUrl(url, mode: LaunchMode.externalApplication);
-      } else {
-        throw 'Could not launch support link';
+      final launched = await launchUrl(nativeUri, mode: LaunchMode.externalNonBrowserApplication);
+      if (!launched) {
+        await launchUrl(webUri, mode: LaunchMode.externalApplication);
       }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not open Telegram. Contact support at support@777.com')),
-        );
+    } catch (_) {
+      try {
+        await launchUrl(webUri, mode: LaunchMode.externalApplication);
+      } catch (e) {
+        if (mounted) {
+          Clipboard.setData(ClipboardData(text: '@$handle'));
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Support handle @$handle copied to clipboard!'),
+              backgroundColor: const Color(0xFF138808),
+            ),
+          );
+        }
       }
     }
   }
