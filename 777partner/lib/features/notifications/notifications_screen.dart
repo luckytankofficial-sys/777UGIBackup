@@ -14,6 +14,16 @@ class PartnerNotificationsScreen extends ConsumerStatefulWidget {
 class _PartnerNotificationsScreenState extends ConsumerState<PartnerNotificationsScreen> {
   String _selectedFilter = "all";
 
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        ref.read(partnerNotificationsProvider.notifier).markAllAsRead();
+      }
+    });
+  }
+
   String _formatTime(String ts) {
     try {
       final dt = DateTime.parse(ts).toLocal();
@@ -275,3 +285,4 @@ class _PartnerNotificationsScreenState extends ConsumerState<PartnerNotification
     );
   }
 }
+

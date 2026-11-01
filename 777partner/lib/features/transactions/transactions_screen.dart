@@ -75,7 +75,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
       case TxStatus.approved:
         return "APPROVED";
       case TxStatus.pending:
-        return "PENDING";
+        return "PENDING APPROVAL";
       case TxStatus.rejected:
         return "REJECTED";
     }
@@ -651,9 +651,9 @@ Date: $formattedDate
                     children: [
                       _buildFilterChip("All Activity", "all"),
                       const SizedBox(width: 8),
-                      _buildFilterChip("Approved", "approved", dotColor: AppTheme.mintGreen),
+                      _buildFilterChip("Pending Deposits", "pending", dotColor: AppTheme.warningOrange),
                       const SizedBox(width: 8),
-                      _buildFilterChip("Pending", "pending", dotColor: AppTheme.warningOrange),
+                      _buildFilterChip("Approved", "approved", dotColor: AppTheme.mintGreen),
                       const SizedBox(width: 8),
                       _buildFilterChip("Rejected", "rejected", dotColor: AppTheme.dangerRed),
                     ],

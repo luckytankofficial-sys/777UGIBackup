@@ -121,7 +121,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   ],
                 ),
                 tooltip: "Notifications",
-                onPressed: () => context.push("/notifications"),
+                onPressed: () {
+                  ref.read(partnerNotificationsProvider.notifier).markAllAsRead();
+                  context.push("/notifications");
+                },
               );
             },
           ),
@@ -193,6 +196,13 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
           final totalMerchants = stats["totalMerchants"] ?? 0;
           final earnedUsdt = (stats["totalCommissionEarnedUsdt"] as num?)?.toDouble() ?? 0.00;
+
+          // Total Transaction Volume (Referred USDT volume deposited on platform)
+          final double totalVolumeUsdt = ((stats["weeklyVolumeUsdt"] as num?)?.toDouble() != null && ((stats["weeklyVolumeUsdt"] as num?)?.toDouble() ?? 0) > 0)
+              ? (stats["weeklyVolumeUsdt"] as num).toDouble()
+              : ((stats["totalVolumeUsdt"] as num?)?.toDouble()
+                  ?? (data["totalVolume"] as num?)?.toDouble()
+                  ?? 0.00);
 
           // Dynamic Available Commission derived directly from volume * commissionPercent:
           // Scales immediately whenever admin updates commissionPercent (e.g. 0.5% -> 1.0% -> 100%) or exchangeRate
@@ -402,7 +412,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                             ),
                             const SizedBox(height: 6),
                             Text(
-                              "${earnedUsdt.toStringAsFixed(2)} USDT",
+                              "${totalVolumeUsdt.toStringAsFixed(2)} USDT",
                               style: const TextStyle(
                                 color: AppTheme.primaryLight,
                                 fontSize: 26,
@@ -412,7 +422,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              "≈ ₹${(earnedUsdt * exchangeRate).toStringAsFixed(0)} INR",
+                              "≈ ₹${(totalVolumeUsdt * exchangeRate).toStringAsFixed(0)} INR",
                               style: const TextStyle(color: AppTheme.darkTextSecondary, fontSize: 12, fontWeight: FontWeight.w600),
                             ),
                           ],

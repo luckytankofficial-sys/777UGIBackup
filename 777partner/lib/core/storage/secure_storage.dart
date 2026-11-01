@@ -1,3 +1,4 @@
+import "dart:convert";
 import "package:flutter_secure_storage/flutter_secure_storage.dart";
 
 class SecureStorage {
@@ -14,6 +15,43 @@ class SecureStorage {
   static const String _keyPartnerEmail = "partner_email";
   static const String _keyReferralCode = "partner_referral_code";
   static const String _keyHostOverride = "partner_host_override";
+  static const String _keyLastReadNotif = "partner_last_read_notifications_ts";
+  static const String _keyReadNotifIds = "partner_read_notifications_ids";
+
+  Future<void> write(String key, String value) async {
+    _memCache[key] = value;
+    await _storage.write(key: key, value: value);
+  }
+
+  Future<String?> read(String key) async {
+    if (_memCache.containsKey(key)) return _memCache[key];
+    final v = await _storage.read(key: key);
+    _memCache[key] = v;
+    return v;
+  }
+
+  Future<String?> getLastReadNotificationsTimestamp() async {
+    return read(_keyLastReadNotif);
+  }
+
+  Future<void> setLastReadNotificationsTimestamp(String timestamp) async {
+    await write(_keyLastReadNotif, timestamp);
+  }
+
+  Future<List<String>> getReadNotificationIds() async {
+    final raw = await read(_keyReadNotifIds);
+    if (raw == null || raw.isEmpty) return [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is List) return decoded.map((e) => e.toString()).toList();
+    } catch (_) {}
+    return [];
+  }
+
+  Future<void> saveReadNotificationIds(List<String> ids) async {
+    final trimmed = ids.length > 500 ? ids.sublist(ids.length - 500) : ids;
+    await write(_keyReadNotifIds, jsonEncode(trimmed));
+  }
 
   Future<void> saveSession({
     required String token,

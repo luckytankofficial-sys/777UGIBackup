@@ -3,3 +3,33 @@
 
 [build.environment]
   NODE_ENV = "production"
+
+[[redirects]]
+  from = "/download/seller-app.apk"
+  to = "/download/seller-app.apk"
+  status = 200
+
+[[redirects]]
+  from = "/download/777_Seller_App.apk"
+  to = "/download/seller-app.apk"
+  status = 200
+
+[[redirects]]
+  from = "/download/partner-app.apk"
+  to = "/download/partner-app.apk"
+  status = 200
+
+[[redirects]]
+  from = "/download/777_Partner_App.apk"
+  to = "/download/partner-app.apk"
+  status = 200
+
+[[redirects]]
+  from = "/seller_onboard.html"
+  to = "/seller_onboard.html"
+  status = 200
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

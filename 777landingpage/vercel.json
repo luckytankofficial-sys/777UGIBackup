@@ -1,0 +1,40 @@
+{
+  "cleanUrls": true,
+  "headers": [
+    {
+      "source": "/download/(.*)",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/vnd.android.package-archive"
+        },
+        {
+          "key": "Content-Disposition",
+          "value": "attachment; filename=\"777_Seller_App.apk\""
+        },
+        {
+          "key": "Cache-Control",
+          "value": "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0"
+        }
+      ]
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "https://backend777.vercel.app/api/:path*"
+    },
+    {
+      "source": "/signup",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/onboard",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/seller-onboard",
+      "destination": "/seller_onboard.html"
+    }
+  ]
+}

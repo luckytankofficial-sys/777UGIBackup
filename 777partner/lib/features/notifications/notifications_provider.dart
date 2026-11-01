@@ -2,6 +2,7 @@ import "dart:async";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "../../core/network/api_client.dart";
 import "../../core/services/notification_service.dart";
+import "../../core/storage/secure_storage.dart";
 import "../auth/auth_controller.dart";
 
 class PartnerNotificationItem {
@@ -59,17 +60,50 @@ class PartnerNotificationItem {
 class PartnerNotificationsNotifier extends Notifier<List<PartnerNotificationItem>> {
   final Set<String> _readIds = {};
   final Set<String> _alertedIds = {};
+  DateTime? _lastReadTimestamp;
   Timer? _pollingTimer;
   bool _isInitialFetch = true;
+  bool _storageLoaded = false;
 
   @override
   List<PartnerNotificationItem> build() {
+    _loadStoredReadState();
     _startPolling();
     ref.onDispose(() {
       _pollingTimer?.cancel();
     });
     Future.microtask(() => fetchNotifications());
     return [];
+  }
+
+  Future<void> _loadStoredReadState() async {
+    try {
+      final storage = SecureStorage();
+      final tsStr = await storage.getLastReadNotificationsTimestamp();
+      if (tsStr != null && tsStr.isNotEmpty) {
+        _lastReadTimestamp = DateTime.tryParse(tsStr);
+      }
+      final ids = await storage.getReadNotificationIds();
+      _readIds.addAll(ids);
+      _storageLoaded = true;
+
+      // Re-evaluate state if already populated
+      if (state.isNotEmpty) {
+        state = state.map((item) => item.copyWith(isRead: _isItemRead(item))).toList();
+      }
+    } catch (_) {}
+  }
+
+  bool _isItemRead(PartnerNotificationItem item) {
+    if (item.isRead) return true;
+    if (_readIds.contains(item.id)) return true;
+    if (_lastReadTimestamp != null) {
+      final dt = DateTime.tryParse(item.timestamp);
+      if (dt != null && !dt.isAfter(_lastReadTimestamp!)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   void _startPolling() {
@@ -84,25 +118,48 @@ class PartnerNotificationsNotifier extends Notifier<List<PartnerNotificationItem
     final partnerId = auth.partnerId;
     if (partnerId == null || partnerId.isEmpty) return;
 
+    if (!_storageLoaded) {
+      await _loadStoredReadState();
+    }
+
     final dio = ref.read(dioProvider);
 
     try {
       final res = await dio.get("/partner/notifications/$partnerId");
       if (res.statusCode == 200 && res.data != null && res.data["notifications"] is List) {
         final List notifs = res.data["notifications"];
+
+        // If backend returned lastReadAt and it's newer, adopt it
+        final serverLastReadAt = res.data["lastReadAt"]?.toString();
+        if (serverLastReadAt != null && serverLastReadAt.isNotEmpty) {
+          final sDt = DateTime.tryParse(serverLastReadAt);
+          if (sDt != null && (_lastReadTimestamp == null || sDt.isAfter(_lastReadTimestamp!))) {
+            _lastReadTimestamp = sDt;
+            SecureStorage().setLastReadNotificationsTimestamp(serverLastReadAt);
+          }
+        }
+
         final List<PartnerNotificationItem> items = [];
 
         for (final n in notifs) {
-          final id = n["id"]?.toString() ?? "";
-          final isRead = _readIds.contains(id);
+          final nMap = Map<String, dynamic>.from(n as Map);
+          final id = nMap["id"]?.toString() ?? "";
+          final ts = nMap["timestamp"]?.toString() ?? "";
+          final serverIsRead = nMap["isRead"] == true;
+
+          final notifTime = DateTime.tryParse(ts);
+          final bool isRead = serverIsRead ||
+              _readIds.contains(id) ||
+              (_lastReadTimestamp != null && notifTime != null && !notifTime.isAfter(_lastReadTimestamp!));
+
           final item = PartnerNotificationItem.fromJson(
-            Map<String, dynamic>.from(n as Map),
+            nMap,
             isRead: isRead,
           );
           items.add(item);
 
-          // Trigger OS notification in system tray if this notification hasn't been alerted yet
-          if (!_isInitialFetch && !_alertedIds.contains(id)) {
+          // Trigger OS notification in system tray only if UNREAD and hasn't been alerted yet
+          if (!_isInitialFetch && !isRead && !_alertedIds.contains(id)) {
             _alertedIds.add(id);
             final int notifId = id.hashCode & 0x7FFFFFFF;
             NotificationService.instance.showNotification(
@@ -111,7 +168,7 @@ class PartnerNotificationsNotifier extends Notifier<List<PartnerNotificationItem
               body: item.body,
               payload: id,
             );
-          } else if (_isInitialFetch) {
+          } else if (_isInitialFetch || isRead) {
             _alertedIds.add(id);
           }
         }
@@ -122,7 +179,7 @@ class PartnerNotificationsNotifier extends Notifier<List<PartnerNotificationItem
     } catch (_) {}
   }
 
-  void markAsRead(String id) {
+  Future<void> markAsRead(String id) async {
     _readIds.add(id);
     state = state.map((item) {
       if (item.id == id) {
@@ -130,20 +187,47 @@ class PartnerNotificationsNotifier extends Notifier<List<PartnerNotificationItem
       }
       return item;
     }).toList();
+
+    try {
+      final storage = SecureStorage();
+      await storage.saveReadNotificationIds(_readIds.toList());
+    } catch (_) {}
   }
 
-  void markAllAsRead() {
+  Future<void> markAllAsRead() async {
+    final now = DateTime.now();
+    _lastReadTimestamp = now;
     for (final item in state) {
       _readIds.add(item.id);
     }
     state = state.map((item) => item.copyWith(isRead: true)).toList();
+
+    // Persist locally
+    try {
+      final storage = SecureStorage();
+      await storage.setLastReadNotificationsTimestamp(now.toIso8601String());
+      await storage.saveReadNotificationIds(_readIds.toList());
+    } catch (_) {}
+
+    // Persist to backend
+    try {
+      final auth = ref.read(authControllerProvider);
+      final partnerId = auth.partnerId;
+      if (partnerId != null && partnerId.isNotEmpty) {
+        final dio = ref.read(dioProvider);
+        await dio.post("/partner/notifications/mark-read", data: {
+          "partnerId": partnerId,
+          "lastReadAt": now.toIso8601String(),
+        });
+      }
+    } catch (_) {}
   }
 }
 
 final partnerNotificationsProvider =
     NotifierProvider<PartnerNotificationsNotifier, List<PartnerNotificationItem>>(PartnerNotificationsNotifier.new);
 
-final partnerUnreadCountProvider = Provider.autoDispose<int>((ref) {
+final partnerUnreadCountProvider = Provider<int>((ref) {
   final notifs = ref.watch(partnerNotificationsProvider);
   return notifs.where((n) => !n.isRead).length;
 });

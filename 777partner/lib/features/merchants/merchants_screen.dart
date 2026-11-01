@@ -1,5 +1,7 @@
 import "package:flutter/material.dart";
+import "package:flutter/services.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
+import "package:url_launcher/url_launcher.dart";
 import "../../core/theme/theme.dart";
 import "../../core/widgets/live_refresh_button.dart";
 import "../dashboard/partner_providers.dart";
@@ -21,9 +23,74 @@ class _MerchantsScreenState extends ConsumerState<MerchantsScreen> {
     super.dispose();
   }
 
+  void _copyToClipboard(String text, String label) {
+    if (text.isEmpty) return;
+    Clipboard.setData(ClipboardData(text: text));
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Row(
+            children: [
+              const Icon(Icons.check_circle_rounded, color: Colors.black, size: 18),
+              const SizedBox(width: 8),
+              Text(
+                "$label copied to clipboard!",
+                style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold),
+              ),
+            ],
+          ),
+          backgroundColor: AppTheme.mintGreen,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    }
+  }
+
+  Future<void> _openWhatsAppChat(String phone, String name) async {
+    String clean = phone.replaceAll(RegExp(r'[^0-9]'), '');
+    if (clean.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("No valid phone number for this merchant")),
+        );
+      }
+      return;
+    }
+    if (clean.length == 10) {
+      clean = "91$clean";
+    } else if (clean.length == 11 && clean.startsWith("0")) {
+      clean = "91${clean.substring(1)}";
+    }
+
+    final msg = "Hello $name, I am your 777 Partner manager. How can I assist you with your USDT trades and deposits today?";
+    final encoded = Uri.encodeComponent(msg);
+    final nativeUri = Uri.parse("whatsapp://send?phone=$clean&text=$encoded");
+    final httpsUri = Uri.parse("https://wa.me/$clean?text=$encoded");
+
+    try {
+      final launched = await launchUrl(nativeUri, mode: LaunchMode.externalNonBrowserApplication);
+      if (!launched) {
+        await launchUrl(httpsUri, mode: LaunchMode.externalApplication);
+      }
+    } catch (_) {
+      try {
+        await launchUrl(httpsUri, mode: LaunchMode.externalApplication);
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text("Could not open WhatsApp: $e")),
+          );
+        }
+      }
+    }
+  }
+
   void _showMerchantDetails(Map<String, dynamic> m) {
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       backgroundColor: AppTheme.cardSurface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
@@ -32,12 +99,25 @@ class _MerchantsScreenState extends ConsumerState<MerchantsScreen> {
         final name = m["name"]?.toString() ?? "Merchant";
         final email = m["email"]?.toString() ?? "";
         final phone = m["phone"]?.toString() ?? "";
-        final totalDeposits = m["totalDepositsCount"] ?? 0;
+        final rawCount = m["totalDepositsCount"] ?? m["totalDeposits"] ?? m["transactionsCount"] ?? m["txCount"];
         final num usdtVol = (m["totalUsdtDeposited"] as num?) ?? 0;
-        final kyc = m["kycStatus"]?.toString() ?? "verified";
+        final int totalDeposits = (rawCount is num)
+            ? rawCount.toInt()
+            : (int.tryParse(rawCount?.toString() ?? "") ?? (usdtVol > 0 ? 1 : 0));
+        final kyc = (m["kycStatus"]?.toString() ?? "pending").toLowerCase();
+        final bool isKycComplete = (m["hasAccountDetails"] == true) ||
+            (m["hasBankDetails"] == true) ||
+            kyc == "completed" ||
+            kyc == "complete" ||
+            kyc == "verified";
 
         return Padding(
-          padding: const EdgeInsets.all(24.0),
+          padding: EdgeInsets.only(
+            left: 24.0,
+            right: 24.0,
+            top: 24.0,
+            bottom: MediaQuery.of(ctx).viewInsets.bottom + 28.0,
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -69,21 +149,47 @@ class _MerchantsScreenState extends ConsumerState<MerchantsScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(name, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppTheme.textPrimary)),
-                        Text(email, style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+                        const SizedBox(height: 2),
+                        InkWell(
+                          onTap: () => _copyToClipboard(email, "Email address"),
+                          borderRadius: BorderRadius.circular(4),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(email, style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+                              if (email.isNotEmpty) ...[
+                                const SizedBox(width: 4),
+                                const Icon(Icons.copy_rounded, size: 12, color: AppTheme.textMuted),
+                              ],
+                            ],
+                          ),
+                        ),
                       ],
                     ),
                   ),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                     decoration: BoxDecoration(
-                      color: AppTheme.mintGreen.withValues(alpha: 0.15),
+                      color: (isKycComplete ? AppTheme.mintGreen : AppTheme.warningOrange).withValues(alpha: 0.15),
                       borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: (isKycComplete ? AppTheme.mintGreen : AppTheme.warningOrange).withValues(alpha: 0.4),
+                        width: 0.8,
+                      ),
                     ),
-                    child: Text(kyc.toUpperCase(), style: const TextStyle(color: AppTheme.mintGreen, fontWeight: FontWeight.bold, fontSize: 10)),
+                    child: Text(
+                      isKycComplete ? "KYC COMPLETE" : "KYC PENDING",
+                      style: TextStyle(
+                        color: isKycComplete ? AppTheme.mintGreen : AppTheme.warningOrange,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 10,
+                        letterSpacing: 0.5,
+                      ),
+                    ),
                   ),
                 ],
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 20),
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: AppTheme.cardDecoration(bgColor: AppTheme.cardElevated),
@@ -108,11 +214,166 @@ class _MerchantsScreenState extends ConsumerState<MerchantsScreen> {
                   ],
                 ),
               ),
+              const SizedBox(height: 14),
+              // KYC Account Details Status Notice Card
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                decoration: BoxDecoration(
+                  color: (isKycComplete ? AppTheme.mintGreen : AppTheme.warningOrange).withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: (isKycComplete ? AppTheme.mintGreen : AppTheme.warningOrange).withValues(alpha: 0.35),
+                    width: 1,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      isKycComplete ? Icons.verified_user_rounded : Icons.pending_actions_rounded,
+                      color: isKycComplete ? AppTheme.mintGreen : AppTheme.warningOrange,
+                      size: 22,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            isKycComplete ? "KYC Complete • Payout Account Added" : "KYC Pending • Payout Details Missing",
+                            style: TextStyle(
+                              color: isKycComplete ? AppTheme.mintGreen : AppTheme.warningOrange,
+                              fontSize: 13,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            isKycComplete
+                                ? "Merchant has linked Bank / UPI account details for withdrawals."
+                                : "Merchant has not linked Bank / UPI account details yet.",
+                            style: const TextStyle(color: AppTheme.textSecondary, fontSize: 11),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (email.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                // Email address display card with copy button
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: AppTheme.cardElevated,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: AppTheme.borderSubtle),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.email_outlined, size: 20, color: AppTheme.textSecondary),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text("Email Address", style: TextStyle(color: AppTheme.textMuted, fontSize: 11)),
+                            const SizedBox(height: 2),
+                            SelectableText(
+                              email,
+                              style: const TextStyle(
+                                color: AppTheme.textPrimary,
+                                fontSize: 14,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.copy_rounded, size: 18, color: AppTheme.mintGreen),
+                        tooltip: "Copy Email",
+                        onPressed: () => _copyToClipboard(email, "Email address"),
+                        splashRadius: 20,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               if (phone.isNotEmpty) ...[
                 const SizedBox(height: 12),
-                Text("Phone: $phone", style: const TextStyle(color: AppTheme.textSecondary, fontSize: 13)),
+                // Phone number display
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: AppTheme.cardElevated,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: AppTheme.borderSubtle),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.phone_android_rounded, size: 20, color: AppTheme.textSecondary),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text("Phone Number", style: TextStyle(color: AppTheme.textMuted, fontSize: 11)),
+                            const SizedBox(height: 2),
+                            SelectableText(
+                              phone,
+                              style: const TextStyle(
+                                color: AppTheme.textPrimary,
+                                fontSize: 15,
+                                fontWeight: FontWeight.bold,
+                                letterSpacing: 0.3,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.copy_rounded, size: 18, color: AppTheme.mintGreen),
+                        tooltip: "Copy Phone",
+                        onPressed: () => _copyToClipboard(phone, "Phone number"),
+                        splashRadius: 20,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                // Full-width Official WhatsApp Button
+                SizedBox(
+                  width: double.infinity,
+                  height: 48,
+                  child: ElevatedButton(
+                    onPressed: () => _openWhatsAppChat(phone, name),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF25D366),
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Image.asset("assets/whatsapp_logo.png", width: 22, height: 22),
+                        const SizedBox(width: 10),
+                        const Text(
+                          "Chat on WhatsApp",
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                            letterSpacing: 0.2,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ],
-              const SizedBox(height: 20),
+              const SizedBox(height: 10),
             ],
           ),
         );
@@ -226,9 +487,18 @@ class _MerchantsScreenState extends ConsumerState<MerchantsScreen> {
                     final m = filtered[i];
                     final name = m["name"]?.toString() ?? "Merchant";
                     final email = m["email"]?.toString() ?? "";
-                    final totalDeposits = m["totalDepositsCount"] ?? 0;
+                    final rawCount = m["totalDepositsCount"] ?? m["totalDeposits"] ?? m["transactionsCount"] ?? m["txCount"];
                     final num usdtVol = (m["totalUsdtDeposited"] as num?) ?? 0;
+                    final int totalDeposits = (rawCount is num)
+                        ? rawCount.toInt()
+                        : (int.tryParse(rawCount?.toString() ?? "") ?? (usdtVol > 0 ? 1 : 0));
                     final dateStr = m["createdAt"] != null ? m["createdAt"].toString().split("T").first : "";
+                    final kyc = (m["kycStatus"]?.toString() ?? "pending").toLowerCase();
+                    final bool isKycComplete = (m["hasAccountDetails"] == true) ||
+                        (m["hasBankDetails"] == true) ||
+                        kyc == "completed" ||
+                        kyc == "complete" ||
+                        kyc == "verified";
 
                     return InkWell(
                       onTap: () => _showMerchantDetails(m),
@@ -253,9 +523,29 @@ class _MerchantsScreenState extends ConsumerState<MerchantsScreen> {
                                 children: [
                                   Row(
                                     children: [
-                                      Text(name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: AppTheme.textPrimary)),
+                                      Flexible(
+                                        child: Text(
+                                          name,
+                                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: AppTheme.textPrimary),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
                                       const SizedBox(width: 6),
-                                      const Icon(Icons.check_circle, size: 14, color: AppTheme.mintGreen),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                                        decoration: BoxDecoration(
+                                          color: (isKycComplete ? AppTheme.mintGreen : AppTheme.warningOrange).withValues(alpha: 0.15),
+                                          borderRadius: BorderRadius.circular(4),
+                                        ),
+                                        child: Text(
+                                          isKycComplete ? "KYC Complete" : "KYC Pending",
+                                          style: TextStyle(
+                                            color: isKycComplete ? AppTheme.mintGreen : AppTheme.warningOrange,
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 9,
+                                          ),
+                                        ),
+                                      ),
                                     ],
                                   ),
                                   const SizedBox(height: 2),

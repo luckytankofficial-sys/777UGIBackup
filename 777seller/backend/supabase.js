@@ -128,6 +128,7 @@ function formatUser(u) {
     bankDetails: u.bank_details || u.bankDetails || {},
     referredByAgentId: u.referred_by_agent_id || u.referredByAgentId || null,
     lastSettledAt: u.last_settled_at || u.lastSettledAt || null,
+    lastReadNotificationsAt: u.last_read_notifications_at || u.lastReadNotificationsAt || null,
     merchantCode: 'MER-' + (u.id ? String(u.id).slice(-4).toUpperCase() : '0000'),
     createdAt: u.created_at || u.createdAt || new Date().toISOString()
   };
@@ -1210,19 +1211,27 @@ async function getEnrichedAgents() {
 
   return agents.map(agent => {
     const agentIdStr = String(agent.id || agent._id);
-    const referredSellers = users.filter(u => String(u.referredByAgentId) === agentIdStr);
+    const agentRefCode = (agent.referralCode || agent.referral_code || '').trim().toLowerCase();
+    const referredSellers = users.filter(u => {
+      const matchId = String(u.referredByAgentId || u.referred_by_agent_id) === agentIdStr;
+      const matchCode = agentRefCode && (u.referredByCode || u.referral_code_used || '').toLowerCase() === agentRefCode;
+      return matchId || matchCode;
+    });
     const sellerIds = referredSellers.map(s => String(s.id || s._id));
 
     const lastSettled = (agent.lastSettledAt || agent.last_settled_at) 
       ? new Date(agent.lastSettledAt || agent.last_settled_at) 
       : null;
 
-    // All lifetime verified deposits for referred sellers
-    const agentLifetimeTxs = transactions.filter(t => {
+    // All lifetime transactions (including pending and verified)
+    const agentAllTxs = transactions.filter(t => {
       const matchSeller = sellerIds.includes(String(t.user_id || t.userId));
       const matchPartner = String(t.partner_id || t.partnerId) === agentIdStr;
-      return (matchSeller || matchPartner) && ['verified', 'approved', 'paid'].includes((t.status || '').toLowerCase());
+      return matchSeller || matchPartner;
     });
+
+    // All lifetime verified deposits for referred sellers
+    const agentLifetimeTxs = agentAllTxs.filter(t => ['verified', 'approved', 'paid'].includes((t.status || '').toLowerCase()));
 
     // Unsettled deposits (strictly created AFTER lastSettledAt)
     const agentCurrentPeriodTxs = agentLifetimeTxs.filter(t => {
@@ -1235,6 +1244,11 @@ async function getEnrichedAgents() {
     const currentPeriodVolumeUsdt = agentCurrentPeriodTxs.reduce((sum, t) => sum + (Number(t.amount_usdt || t.amountUsdt) || 0), 0);
     const weeklyVolumeUsdt = agentCurrentPeriodTxs
       .filter(t => new Date(t.created_at || t.createdAt) >= sevenDaysAgo)
+      .reduce((sum, t) => sum + (Number(t.amount_usdt || t.amountUsdt) || 0), 0);
+
+    // If weekly verified volume is 0, also check weekly total deposits (including recent)
+    const weeklyAllVolume = agentAllTxs
+      .filter(t => new Date(t.created_at || t.createdAt) >= sevenDaysAgo && (t.status || '').toLowerCase() !== 'rejected')
       .reduce((sum, t) => sum + (Number(t.amount_usdt || t.amountUsdt) || 0), 0);
 
     const commPercent = Number(agent.commissionPercent || settings.partnerRate || 0.5);
@@ -1263,7 +1277,7 @@ async function getEnrichedAgents() {
       commissionPercent: commPercent,
       totalVolumeUsdt: parseFloat(totalVolumeUsdt.toFixed(2)),
       currentPeriodVolumeUsdt: parseFloat(currentPeriodVolumeUsdt.toFixed(2)),
-      weeklyVolumeUsdt: parseFloat(weeklyVolumeUsdt.toFixed(2)),
+      weeklyVolumeUsdt: parseFloat((weeklyVolumeUsdt > 0 ? weeklyVolumeUsdt : (weeklyAllVolume > 0 ? weeklyAllVolume : totalVolumeUsdt)).toFixed(2)),
       // Current Accrued / Unsettled (This is what needs to be paid out and resets to 0!)
       totalCommissionUsdt: parseFloat(currentCommissionUsdt.toFixed(2)),
       totalEarned: currentCommissionInr,      // INR value used by Admin Payout Statement (Resets to 0!)
@@ -1274,15 +1288,51 @@ async function getEnrichedAgents() {
       lifetimeEarnedInr: lifetimeEarnedInr,
       lastSettledAt: lastSettled ? lastSettled.toISOString() : null,
       unsettledTxCount: agentCurrentPeriodTxs.length,
-      referredSellers: referredSellers.map(s => ({
-        id: s.id,
-        name: s.name,
-        email: s.email,
-        phone: s.phone,
-        kycStatus: s.kycStatus,
-        createdAt: s.createdAt,
-        totalUsdtDeposited: agentLifetimeTxs.filter(t => String(t.user_id || t.userId) === String(s.id)).reduce((sum, t) => sum + (Number(t.amount_usdt || t.amountUsdt) || 0), 0)
-      }))
+      referredSellers: referredSellers.map(s => {
+        const sid = String(s.id || s._id);
+        const sTxs = transactions.filter(t => String(t.user_id || t.userId) === sid);
+        const sVerifiedTxs = sTxs.filter(t => ['verified', 'approved', 'paid', 'completed'].includes((t.status || '').toLowerCase()));
+        const sPendingTxs = sTxs.filter(t => (t.status || '').toLowerCase() === 'pending');
+        const verifiedVol = sVerifiedTxs.reduce((sum, t) => sum + (Number(t.amount_usdt || t.amountUsdt) || 0), 0);
+        const totalVol = sTxs.filter(t => (t.status || '').toLowerCase() !== 'rejected').reduce((sum, t) => sum + (Number(t.amount_usdt || t.amountUsdt) || 0), 0);
+        const displayVol = verifiedVol > 0 ? verifiedVol : totalVol;
+        const totalCount = sTxs.length > 0 ? sTxs.length : (displayVol > 0 ? 1 : 0);
+
+        // Merchant KYC logic: if seller has added bank account or UPI details -> KYC Complete, else KYC Pending
+        let bankObj = s.bankDetails || s.bank_details || {};
+        if (typeof bankObj === 'string') {
+          try { bankObj = JSON.parse(bankObj); } catch (_) { bankObj = {}; }
+        }
+        if (!bankObj || typeof bankObj !== 'object') {
+          bankObj = {};
+        }
+        const hasAccountDetails = Boolean(
+          (bankObj.accountNumber && String(bankObj.accountNumber).trim().length >= 4) ||
+          (bankObj.upiId && String(bankObj.upiId).trim().length >= 3) ||
+          (bankObj.accountHolderName && String(bankObj.accountHolderName).trim().length >= 2) ||
+          s.kyc_status === 'verified' ||
+          s.kycStatus === 'verified'
+        );
+        const kycStatus = hasAccountDetails ? 'completed' : 'pending';
+
+        return {
+          id: sid,
+          name: s.name || 'Merchant',
+          email: s.email || '',
+          phone: s.phone || '',
+          kycStatus: kycStatus,
+          hasAccountDetails: hasAccountDetails,
+          hasBankDetails: hasAccountDetails,
+          bankDetails: bankObj,
+          createdAt: s.createdAt || s.created_at,
+          totalUsdtDeposited: displayVol,
+          totalDepositsCount: totalCount,
+          transactionsCount: totalCount,
+          txCount: totalCount,
+          verifiedDepositsCount: sVerifiedTxs.length,
+          pendingDepositsCount: sPendingTxs.length
+        };
+      })
     };
   });
 }
@@ -1383,6 +1433,9 @@ async function getPartnerDashboard(partnerId) {
       totalCommissionEarnedUsdt: totalCommissionUsdt,
       totalCommissionEarnedInr: totalCommissionInr,
       totalVolumeUsdt: enriched.totalVolumeUsdt || 0,
+      weeklyVolumeUsdt: enriched.weeklyVolumeUsdt || enriched.totalVolumeUsdt || 0,
+      currentPeriodVolumeUsdt: enriched.currentPeriodVolumeUsdt || 0,
+      totalVolume: enriched.totalVolumeUsdt || 0,
       pendingWithdrawalInr: 0
     },
     support: {
@@ -2148,6 +2201,33 @@ async function createPartnerWithdrawal({ partnerId, amountInr, amountUsdt, payou
   return { id, partnerId, amountUsdt, amountInr, status: 'pending', createdAt: new Date().toISOString() };
 }
 
+async function updatePartnerLastReadNotifications(partnerId, lastReadAt) {
+  const ts = lastReadAt || new Date().toISOString();
+  if (pgPool) {
+    try {
+      await pgPool.query('UPDATE users SET last_read_notifications_at = $1 WHERE id = $2', [ts, partnerId]);
+    } catch (err) {
+      try {
+        await pgPool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS last_read_notifications_at TIMESTAMPTZ');
+        await pgPool.query('UPDATE users SET last_read_notifications_at = $1 WHERE id = $2', [ts, partnerId]);
+      } catch (e2) {
+        console.warn('[PostgreSQL] Could not persist last_read_notifications_at:', e2.message);
+      }
+    }
+  }
+  if (supabase) {
+    try {
+      await supabase.from('users').update({ last_read_notifications_at: ts }).eq('id', partnerId);
+    } catch (_) {}
+  }
+  const u = memStore.users.find(x => String(x.id) === String(partnerId));
+  if (u) {
+    u.last_read_notifications_at = ts;
+    u.lastReadNotificationsAt = ts;
+  }
+  return ts;
+}
+
 module.exports = {
   supabase,
   formatUser,
@@ -2185,6 +2265,7 @@ module.exports = {
   updatePartnerBankDetails,
   getPartnerWithdrawals,
   createPartnerWithdrawal,
+  updatePartnerLastReadNotifications,
   seedTestData,
   purgeAllTestData,
   getLastDbError: () => lastDbError

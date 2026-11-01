@@ -763,8 +763,19 @@ app.get(['/api/partner/transactions', '/api/partner/transactions/:partnerId', '/
     if (dashboard.isDeboarded) {
       return res.status(403).json(dashboard);
     }
-    const sellerIds = (dashboard.referredSellers || []).map(s => String(s.id || s._id));
-    const partnerTx = allTx.filter(t => sellerIds.includes(String(t.userId || t.user_id)));
+    const partnerIdStr = String(partnerId);
+    const sellerIdSet = new Set((dashboard.referredSellers || []).map(s => String(s.id || s._id)));
+    const allUsers = await db.getAllUsers();
+    allUsers
+      .filter(u => String(u.referred_by_agent_id || u.referredByAgentId) === partnerIdStr)
+      .forEach(u => sellerIdSet.add(String(u.id || u._id)));
+
+    // Return all transactions for this partner, including pending, verified, approved, and paid
+    const partnerTx = allTx.filter(t => {
+      const matchSeller = sellerIdSet.has(String(t.userId || t.user_id));
+      const matchPartner = String(t.partnerId || t.partner_id) === partnerIdStr;
+      return matchSeller || matchPartner;
+    });
     res.json({
       success: true,
       transactions: partnerTx
@@ -943,12 +954,35 @@ app.get(['/api/partner/notifications', '/partner/notifications', '/api/partner/n
     // Sort newest first
     notifications.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
 
+    const lastReadAt = partnerUser?.lastReadNotificationsAt || partnerUser?.last_read_notifications_at;
+    const lastReadTime = lastReadAt ? new Date(lastReadAt).getTime() : 0;
+
+    notifications.forEach(n => {
+      const notifTime = n.timestamp ? new Date(n.timestamp).getTime() : 0;
+      n.isRead = Boolean(lastReadTime > 0 && notifTime <= lastReadTime);
+    });
+
     res.json({
       success: true,
+      lastReadAt: lastReadAt || null,
+      unreadCount: notifications.filter(n => !n.isRead).length,
       notifications
     });
   } catch (err) {
     console.error('[Partner Notifications Error]:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Partner Mark All Notifications Read
+app.post(['/api/partner/notifications/mark-read', '/partner/notifications/mark-read'], async (req, res) => {
+  try {
+    const partnerId = req.body.partnerId || req.userId || req.query.partnerId;
+    if (!partnerId) return res.status(400).json({ success: false, error: 'Partner ID is required' });
+    const lastReadAt = req.body.lastReadAt || new Date().toISOString();
+    await db.updatePartnerLastReadNotifications(partnerId, lastReadAt);
+    res.json({ success: true, lastReadAt });
+  } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
