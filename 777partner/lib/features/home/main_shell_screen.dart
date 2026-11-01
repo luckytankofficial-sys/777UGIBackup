@@ -91,12 +91,12 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> with WidgetsB
       ),
       bottomNavigationBar: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 10.0),
+          padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
           child: Container(
-            height: 70,
+            height: 68,
             decoration: BoxDecoration(
               color: AppTheme.darkSurfaceColor.withValues(alpha: 0.98),
-              borderRadius: BorderRadius.circular(35),
+              borderRadius: BorderRadius.circular(34),
               border: Border.all(color: AppTheme.darkBorderColor, width: 1),
               boxShadow: [
                 BoxShadow(
@@ -112,31 +112,31 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> with WidgetsB
               ],
             ),
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
               children: [
-                _buildNavItem(0, Icons.dashboard_rounded, "Dashboard"),
-                _buildNavItem(1, Icons.storefront_rounded, "Merchants"),
+                Expanded(child: _buildNavItem(0, Icons.dashboard_rounded, "Dashboard")),
+                Expanded(child: _buildNavItem(1, Icons.storefront_rounded, "Merchants")),
 
                 // ==============================================================
-                // ⭐ HIGHLIGHTED ONBOARD CENTER BUTTON (Seller App Style) ⭐
+                // ⭐ HIGHLIGHTED ONBOARD CENTER BUTTON (Responsive Pill) ⭐
                 // ==============================================================
                 GestureDetector(
                   onTap: () => _onItemTapped(2),
                   behavior: HitTestBehavior.opaque,
                   child: Container(
-                    height: 50,
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    height: 46,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    margin: const EdgeInsets.symmetric(horizontal: 2),
                     decoration: BoxDecoration(
                       gradient: const LinearGradient(
                         colors: [Color(0xFFFF9933), Color(0xFF138808)],
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
                       ),
-                      borderRadius: BorderRadius.circular(25),
+                      borderRadius: BorderRadius.circular(23),
                       boxShadow: [
                         BoxShadow(
                           color: const Color(0xFF138808).withValues(alpha: 0.45),
-                          blurRadius: 14,
+                          blurRadius: 12,
                           offset: const Offset(0, 4),
                         ),
                       ],
@@ -147,16 +147,16 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> with WidgetsB
                         Icon(
                           Icons.person_add_alt_1_rounded,
                           color: Colors.white,
-                          size: 20,
+                          size: 18,
                         ),
-                        SizedBox(width: 6),
+                        SizedBox(width: 4),
                         Text(
                           "ONBOARD",
                           style: TextStyle(
                             color: Colors.white,
                             fontWeight: FontWeight.w900,
-                            letterSpacing: 1.1,
-                            fontSize: 12,
+                            letterSpacing: 0.8,
+                            fontSize: 11,
                           ),
                         ),
                       ],
@@ -164,8 +164,8 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> with WidgetsB
                   ),
                 ),
 
-                _buildNavItem(3, Icons.receipt_long_rounded, "Ledger"),
-                _buildNavItem(4, Icons.person_rounded, "Profile"),
+                Expanded(child: _buildNavItem(3, Icons.receipt_long_rounded, "Ledger")),
+                Expanded(child: _buildNavItem(4, Icons.person_rounded, "Profile")),
               ],
             ),
           ),
@@ -182,22 +182,26 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> with WidgetsB
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 250),
         curve: Curves.easeOutCubic,
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
         child: Column(
           mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(
               icon,
               color: isSelected ? AppTheme.primaryColor : AppTheme.darkTextSecondary,
-              size: isSelected ? 24 : 22,
+              size: isSelected ? 23 : 21,
             ),
-            const SizedBox(height: 3),
-            Text(
-              label,
-              style: TextStyle(
-                color: isSelected ? AppTheme.primaryColor : AppTheme.darkTextSecondary,
-                fontSize: 10,
-                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+            const SizedBox(height: 2),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                label,
+                style: TextStyle(
+                  color: isSelected ? AppTheme.primaryColor : AppTheme.darkTextSecondary,
+                  fontSize: 10,
+                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                ),
               ),
             ),
             if (isSelected) ...[

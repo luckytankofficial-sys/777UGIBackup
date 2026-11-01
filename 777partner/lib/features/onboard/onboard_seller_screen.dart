@@ -383,6 +383,7 @@ Please ensure you provide valid credentials during onboarding.""";
 
     return Scaffold(
       backgroundColor: AppTheme.darkBackgroundColor,
+      resizeToAvoidBottomInset: true,
       appBar: AppBar(
         title: const Text("Onboard Merchants"),
         actions: [
@@ -449,6 +450,7 @@ Please ensure you provide valid credentials during onboarding.""";
           // ==========================================================
           return SingleChildScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             padding: const EdgeInsets.all(18.0),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -741,7 +743,7 @@ Please ensure you provide valid credentials during onboarding.""";
                     ],
                   ),
                 ),
-                const SizedBox(height: 30),
+                const SizedBox(height: 120),
               ],
             ),
           );
@@ -825,6 +827,7 @@ Please ensure you provide valid credentials during onboarding.""";
 
     return SingleChildScrollView(
       physics: const AlwaysScrollableScrollPhysics(),
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: const EdgeInsets.symmetric(horizontal: 18.0, vertical: 16.0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1189,7 +1192,7 @@ Please ensure you provide valid credentials during onboarding.""";
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             ),
           ),
-          const SizedBox(height: 30),
+          const SizedBox(height: 120),
         ],
       ),
     );

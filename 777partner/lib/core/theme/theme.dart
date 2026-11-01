@@ -165,10 +165,11 @@ class AppTheme {
         ),
         margin: EdgeInsets.zero,
       ),
-      textTheme: GoogleFonts.plusJakartaSansTextTheme(
+      textTheme: GoogleFonts.robotoTextTheme(
         ThemeData.dark().textTheme.apply(
           bodyColor: darkTextPrimary,
           displayColor: darkTextPrimary,
+          fontSizeFactor: 0.94,
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(

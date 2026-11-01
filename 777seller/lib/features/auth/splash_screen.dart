@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../core/services/notification_service.dart';
 import 'auth_provider.dart';
 
 class SplashScreen extends ConsumerStatefulWidget {
@@ -37,6 +38,9 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
   }
 
   Future<void> _initializeSession() async {
+    // Prompt OS notification permission popup on initial installation / launch
+    NotificationService.instance.requestPermission();
+
     await Future.delayed(const Duration(milliseconds: 2500));
 
     if (!mounted) return;

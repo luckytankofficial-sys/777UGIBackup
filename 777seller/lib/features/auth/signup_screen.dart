@@ -88,6 +88,8 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
         elevation: 0,
       ),
       body: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         padding: const EdgeInsets.all(24),
         child: Form(
           key: _formKey,
@@ -337,7 +339,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                   ],
                 ),
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 50),
             ],
           ),
         ),

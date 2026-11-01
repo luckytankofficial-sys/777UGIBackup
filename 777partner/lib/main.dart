@@ -1,14 +1,18 @@
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:go_router/go_router.dart";
+import "core/services/notification_service.dart";
 import "core/theme/theme.dart";
 import "features/auth/auth_controller.dart";
 import "features/auth/login_screen.dart";
 import "features/auth/deboarded_screen.dart";
 import "features/home/main_shell_screen.dart";
+import "features/notifications/notifications_screen.dart";
 
-void main() {
+void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Prompt OS notification permission popup on app launch / install
+  await NotificationService.instance.initialize();
   runApp(const ProviderScope(child: PartnerApp()));
 }
 
@@ -47,6 +51,10 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: "/deboarded",
         builder: (context, state) => const DeboardedScreen(),
       ),
+      GoRoute(
+        path: "/notifications",
+        builder: (context, state) => const PartnerNotificationsScreen(),
+      ),
     ],
   );
 });
@@ -67,7 +75,7 @@ class PartnerApp extends ConsumerWidget {
       builder: (context, child) {
         return MediaQuery(
           data: MediaQuery.of(context).copyWith(
-            textScaler: TextScaler.noScaling,
+            textScaler: const TextScaler.linear(0.95),
           ),
           child: child ?? const SizedBox.shrink(),
         );

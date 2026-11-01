@@ -136,6 +136,14 @@ const JWT_SECRET = process.env.JWT_SECRET || '777-ugi-secret-key-2025-secure-aut
 if (!JWT_SECRET || JWT_SECRET.length < 32) {
   throw new Error('JWT_SECRET is required and must be at least 32 characters');
 }
+
+// In-memory persistent buffer for real-time Partner notifications
+const partnerEventLogs = [];
+function recordPartnerNotification(notif) {
+  if (!notif) return;
+  partnerEventLogs.unshift(notif);
+  if (partnerEventLogs.length > 1000) partnerEventLogs.pop();
+}
 // OTP System has been completely removed - authentication & changes rely directly on account password
 
 function generateToken(user) {
@@ -265,10 +273,21 @@ app.post(['/api/auth/signup', '/api/auth/register', '/api/auth/register-partner'
     const token = generateToken(userPayload);
 
     if (referredByAgentId) {
+      const notif = {
+        id: `signup_${userPayload.id}`,
+        partnerId: referredByAgentId,
+        type: 'signup',
+        title: 'New Merchant Joined! 🎉',
+        body: `Seller ${userPayload.name || userPayload.phone || 'User'} registered with your referral link.`,
+        timestamp: userPayload.createdAt || new Date().toISOString(),
+        data: { merchantId: userPayload.id, name: userPayload.name, phone: userPayload.phone }
+      };
+      recordPartnerNotification(notif);
       io.emit('merchant_registered', {
         partnerId: referredByAgentId,
         merchant: { id: userPayload.id, name: userPayload.name, phone: userPayload.phone, createdAt: userPayload.createdAt }
       });
+      io.emit('partner_notification', { partnerId: referredByAgentId, notification: notif });
     }
 
     res.json({
@@ -597,6 +616,20 @@ app.put('/api/admin/agents/:id/commission', async (req, res) => {
     const { id } = req.params;
     const { commissionPercent } = req.body;
     await db.updateAgentCommission(id, commissionPercent);
+
+    const notif = {
+      id: `comm_${id}_${Date.now()}`,
+      partnerId: id,
+      type: 'commission_changed',
+      title: 'Commission Rate Updated 📈',
+      body: `Your partner commission rate has been updated to ${commissionPercent}% by Admin.`,
+      timestamp: new Date().toISOString(),
+      data: { commissionPercent }
+    };
+    recordPartnerNotification(notif);
+    io.emit('partner_notification', { partnerId: id, notification: notif });
+    io.emit('partner_commission_updated', { partnerId: id, commissionPercent });
+
     res.json({ success: true, commissionPercent });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -800,6 +833,126 @@ app.get(['/api/partner/withdrawals', '/api/partner/withdrawals/:partnerId'], asy
   }
 });
 
+// Partner Live Notification Feed (Referred signups, USDT deposits, approvals, rejections, payouts, commission rate changes)
+app.get(['/api/partner/notifications', '/partner/notifications', '/api/partner/notifications/:partnerId', '/partner/notifications/:partnerId'], async (req, res) => {
+  try {
+    const partnerId = req.params.partnerId || req.userId || req.query.partnerId;
+    if (!partnerId) return res.status(400).json({ success: false, error: 'Partner ID is required' });
+
+    const partnerUser = await db.getUserById(partnerId);
+    const notifications = [];
+    const seenIds = new Set();
+
+    // 1. Any logged real-time events for this partner
+    const logged = partnerEventLogs.filter(e => String(e.partnerId) === String(partnerId));
+    for (const item of logged) {
+      if (!seenIds.has(item.id)) {
+        seenIds.add(item.id);
+        notifications.push(item);
+      }
+    }
+
+    // 2. Synthesize merchant signups for this partner
+    const allUsers = await db.getAllUsers();
+    const referredMerchants = allUsers.filter(u => String(u.referred_by_agent_id || u.referredByAgentId) === String(partnerId));
+    for (const m of referredMerchants) {
+      const id = `signup_${m.id}`;
+      if (!seenIds.has(id)) {
+        seenIds.add(id);
+        notifications.push({
+          id,
+          partnerId,
+          type: 'signup',
+          title: 'New Merchant Joined! 🎉',
+          body: `Merchant ${m.name || m.phone || 'User'} registered via your referral link.`,
+          timestamp: m.created_at || m.createdAt || new Date().toISOString(),
+          data: { merchantId: m.id, name: m.name, phone: m.phone }
+        });
+      }
+    }
+
+    // 3. Synthesize merchant deposits & approval/rejection status
+    const allTx = await db.getAllTransactions();
+    const merchantIds = new Set(referredMerchants.map(m => String(m.id || m._id)));
+    const partnerTx = allTx.filter(t => String(t.partnerId || t.partner_id) === String(partnerId) || merchantIds.has(String(t.userId || t.user_id)));
+
+    const commRate = parseFloat(partnerUser?.commission_percent || partnerUser?.commissionPercent || 0.5) / 100;
+
+    for (const tx of partnerTx) {
+      const st = (tx.status || '').toLowerCase();
+      // Deposit created notification
+      const depId = `tx_${tx.id}_deposit`;
+      if (!seenIds.has(depId)) {
+        seenIds.add(depId);
+        notifications.push({
+          id: depId,
+          partnerId,
+          type: 'deposit_created',
+          title: 'Merchant USDT Deposit ⚡',
+          body: `Referred merchant deposited ${tx.amountUsdt} USDT (${tx.network}). Awaiting verification.`,
+          timestamp: tx.createdAt || tx.created_at,
+          data: { txId: tx.id, amountUsdt: tx.amountUsdt, network: tx.network }
+        });
+      }
+
+      // Status notifications: approved or rejected
+      if (['approved', 'paid', 'verified', 'rejected'].includes(st)) {
+        const isApproved = st === 'approved' || st === 'paid';
+        const isRejected = st === 'rejected';
+        const statusId = `tx_${tx.id}_${st}`;
+        if (!seenIds.has(statusId)) {
+          seenIds.add(statusId);
+          const commEarned = tx.commissionAmount || (tx.amountUsdt * (tx.rateLockedInr || 92.5) * commRate);
+          notifications.push({
+            id: statusId,
+            partnerId,
+            type: isApproved ? 'deposit_approved' : (isRejected ? 'deposit_rejected' : 'deposit_verified'),
+            title: isApproved
+              ? 'Deposit Approved & Commission Credited! ✅'
+              : (isRejected ? 'Deposit Rejected ❌' : 'Deposit Verified ⚡'),
+            body: isApproved
+              ? `Deposit of ${tx.amountUsdt} USDT was APPROVED! ₹${Math.round(commEarned).toLocaleString('en-IN')} added to your commission balance.`
+              : (isRejected
+                  ? `Deposit of ${tx.amountUsdt} USDT was REJECTED by Admin.`
+                  : `Deposit of ${tx.amountUsdt} USDT has been verified.`),
+            timestamp: tx.payout?.paidAt || tx.updatedAt || tx.createdAt || tx.created_at,
+            data: { txId: tx.id, status: st, amountUsdt: tx.amountUsdt }
+          });
+        }
+      }
+    }
+
+    // 4. Synthesize settled payouts / withdrawals
+    const withdrawals = await db.getPartnerWithdrawals(partnerId);
+    for (const wd of withdrawals) {
+      const wdId = `wd_${wd.id}_${wd.status || 'paid'}`;
+      if (!seenIds.has(wdId)) {
+        seenIds.add(wdId);
+        notifications.push({
+          id: wdId,
+          partnerId,
+          type: 'payout_settled',
+          title: 'Weekly Commission Settled! 💰',
+          body: `Payout of ₹${(wd.amountInr || 0).toLocaleString('en-IN')} (${wd.amountUsdt || 0} USDT) has been processed to your registered bank account (Ref: ${wd.reference || 'SETTLED'}).`,
+          timestamp: wd.createdAt,
+          data: { withdrawalId: wd.id, amountInr: wd.amountInr, amountUsdt: wd.amountUsdt, reference: wd.reference }
+        });
+      }
+    }
+
+    // Sort newest first
+    notifications.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+
+    res.json({
+      success: true,
+      notifications
+    });
+  } catch (err) {
+    console.error('[Partner Notifications Error]:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 // Partner Request Withdrawal
 app.post('/api/partner/withdraw', async (req, res) => {
   try {
@@ -825,6 +978,17 @@ app.post('/api/admin/agents/bulk-settle', async (req, res) => {
       try {
         const result = await db.settleAgentCommission(agentId, { reference, notes });
         results.push({ agentId, success: true, ...result });
+        const settleNotif = {
+          id: `wd_settle_${agentId}_${Date.now()}`,
+          partnerId: agentId,
+          type: 'payout_settled',
+          title: 'Weekly Commission Settled! 💰',
+          body: `Commission settlement of ₹${(result.settledAmountInr || 0).toLocaleString('en-IN')} (${result.settledAmountUsdt || 0} USDT) completed to your registered bank account.`,
+          timestamp: result.settledAt || new Date().toISOString(),
+          data: { settledAmountInr: result.settledAmountInr, settledAmountUsdt: result.settledAmountUsdt, reference: result.reference }
+        };
+        recordPartnerNotification(settleNotif);
+        io.emit('partner_notification', { partnerId: agentId, notification: settleNotif });
         io.emit('agent_settled', {
           agentId,
           settledAmountInr: result.settledAmountInr,
@@ -853,6 +1017,17 @@ app.post('/api/admin/agents/:id/settle', async (req, res) => {
   try {
     const agentId = req.params.id;
     const result = await db.settleAgentCommission(agentId, req.body);
+    const settleNotif = {
+      id: `wd_settle_${agentId}_${Date.now()}`,
+      partnerId: agentId,
+      type: 'payout_settled',
+      title: 'Weekly Commission Settled! 💰',
+      body: `Commission settlement of ₹${(result.settledAmountInr || 0).toLocaleString('en-IN')} (${result.settledAmountUsdt || 0} USDT) completed to your registered bank account.`,
+      timestamp: result.settledAt || new Date().toISOString(),
+      data: { settledAmountInr: result.settledAmountInr, settledAmountUsdt: result.settledAmountUsdt, reference: result.reference }
+    };
+    recordPartnerNotification(settleNotif);
+    io.emit('partner_notification', { partnerId: agentId, notification: settleNotif });
     io.emit('agent_settled', {
       agentId,
       settledAmountInr: result.settledAmountInr,
@@ -900,6 +1075,25 @@ app.put('/api/admin/deposits/:id/status', async (req, res) => {
     io.emit('deposit_status_updated', updated);
     io.emit('deposit_updated', updated);
     if (updated.partnerId) {
+      const isApproved = status === 'approved' || status === 'paid';
+      const isRejected = status === 'rejected';
+      const notif = {
+        id: `tx_${updated.id}_${status}`,
+        partnerId: updated.partnerId,
+        type: isApproved ? 'deposit_approved' : (isRejected ? 'deposit_rejected' : 'deposit_verified'),
+        title: isApproved
+          ? 'Deposit Approved & Commission Credited! ✅'
+          : (isRejected ? 'Deposit Rejected ❌' : 'Deposit Verified ⚡'),
+        body: isApproved
+          ? `Deposit of ${updated.amountUsdt} USDT was APPROVED! Commission added to your available balance.`
+          : (isRejected
+              ? `Deposit of ${updated.amountUsdt} USDT was REJECTED by Admin.`
+              : `Deposit of ${updated.amountUsdt} USDT has been verified.`),
+        timestamp: new Date().toISOString(),
+        data: { txId: updated.id, status, amountUsdt: updated.amountUsdt }
+      };
+      recordPartnerNotification(notif);
+      io.emit('partner_notification', { partnerId: updated.partnerId, notification: notif });
       io.emit('partner_commission_updated', { partnerId: updated.partnerId });
     }
 
@@ -1070,6 +1264,17 @@ app.post(['/api/seller/deposit', '/seller/deposit'], async (req, res) => {
     io.emit('new_deposit', deposit);
     io.emit('deposit_created', deposit);
     if (deposit.partnerId) {
+      const notif = {
+        id: `tx_${deposit.id}_deposit`,
+        partnerId: deposit.partnerId,
+        type: 'deposit_created',
+        title: 'Merchant USDT Deposit ⚡',
+        body: `Referred merchant deposited ${deposit.amountUsdt} USDT (${deposit.network}). Awaiting verification.`,
+        timestamp: deposit.createdAt || new Date().toISOString(),
+        data: { txId: deposit.id, amountUsdt: deposit.amountUsdt, network: deposit.network }
+      };
+      recordPartnerNotification(notif);
+      io.emit('partner_notification', { partnerId: deposit.partnerId, notification: notif });
       io.emit('partner_volume_updated', { partnerId: deposit.partnerId, deposit });
     }
 

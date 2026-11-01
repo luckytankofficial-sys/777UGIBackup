@@ -1,9 +1,11 @@
 import "dart:async";
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
+import "package:go_router/go_router.dart";
 import "../../core/theme/theme.dart";
 import "../../core/widgets/live_refresh_button.dart";
 import "../auth/auth_controller.dart";
+import "../notifications/notifications_provider.dart";
 import "partner_providers.dart";
 
 class DashboardScreen extends ConsumerStatefulWidget {
@@ -86,6 +88,43 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           ],
         ),
         actions: [
+          Consumer(
+            builder: (context, ref, child) {
+              final unreadCount = ref.watch(partnerUnreadCountProvider);
+              return IconButton(
+                icon: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    const Icon(Icons.notifications_outlined, color: AppTheme.darkTextPrimary, size: 24),
+                    if (unreadCount > 0)
+                      Positioned(
+                        right: -2,
+                        top: -2,
+                        child: Container(
+                          padding: const EdgeInsets.all(4),
+                          decoration: const BoxDecoration(
+                            color: AppTheme.dangerRed,
+                            shape: BoxShape.circle,
+                          ),
+                          constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
+                          child: Text(
+                            unreadCount > 9 ? "9+" : "$unreadCount",
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 9,
+                              fontWeight: FontWeight.w900,
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                tooltip: "Notifications",
+                onPressed: () => context.push("/notifications"),
+              );
+            },
+          ),
           LiveRefreshButton(
             onRefresh: () async {
               ref.invalidate(partnerDashboardProvider);
@@ -182,10 +221,13 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                               overflow: TextOverflow.ellipsis,
                             ),
                             const SizedBox(height: 2),
-                            Text(
-                              "VIP Agent Tier • $referralCode • ${commPercent.toStringAsFixed(2)}% Comm",
-                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.primaryLight),
-                              overflow: TextOverflow.ellipsis,
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                "VIP Agent Tier • $referralCode • ${commPercent.toStringAsFixed(2)}% Comm",
+                                style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: AppTheme.primaryLight),
+                              ),
                             ),
                           ],
                         ),
@@ -290,14 +332,17 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                             ),
                             const SizedBox(width: 8),
                             Expanded(
-                              child: Text(
-                                "Automatic Payout: Every Sunday 10:00 PM IST",
-                                style: TextStyle(
-                                  color: Colors.white.withValues(alpha: 0.95),
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  "Automatic Payout: Every Sunday 10:00 PM IST",
+                                  style: TextStyle(
+                                    color: Colors.white.withValues(alpha: 0.95),
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                 ),
-                                overflow: TextOverflow.ellipsis,
                               ),
                             ),
                           ],

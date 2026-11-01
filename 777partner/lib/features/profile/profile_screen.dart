@@ -2,6 +2,7 @@ import "package:flutter/material.dart";
 import "package:flutter/services.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:go_router/go_router.dart";
+import "package:intl/intl.dart";
 import "../../core/theme/theme.dart";
 import "../../core/utils/telegram_help_desk.dart";
 import "../auth/auth_controller.dart";
@@ -521,6 +522,371 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     );
   }
 
+  String _formatDateTime(dynamic dtStr) {
+    if (dtStr == null) return "Recent";
+    try {
+      final dt = DateTime.parse(dtStr.toString()).toLocal();
+      return DateFormat("dd MMM yyyy, hh:mm a").format(dt);
+    } catch (_) {
+      return dtStr.toString().split("T").first;
+    }
+  }
+
+  void _showSettlementDetailsDialog(BuildContext context, Map<String, dynamic> wd) {
+    final status = (wd["status"]?.toString() ?? "paid").toUpperCase();
+    final isPaid = status == "PAID" || status == "SETTLED";
+    final refNo = wd["reference"]?.toString() ?? "WD-SETTLE";
+    final num amtInr = (wd["amountInr"] as num?) ?? 0;
+    final num amtUsdt = (wd["amountUsdt"] as num?) ?? 0;
+    final String formattedDate = _formatDateTime(wd["createdAt"]);
+    final bank = (wd["bankDetails"] as Map<String, dynamic>?) ?? {};
+
+    showDialog(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: AppTheme.cardSurface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        child: Padding(
+          padding: const EdgeInsets.all(22),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: (isPaid ? AppTheme.mintGreen : AppTheme.goldAccent).withValues(alpha: 0.15),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          isPaid ? Icons.check_circle_rounded : Icons.pending_rounded,
+                          color: isPaid ? AppTheme.mintGreen : AppTheme.goldAccent,
+                          size: 20,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      const Text(
+                        "Settlement Details",
+                        style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                      ),
+                    ],
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded, color: AppTheme.textMuted),
+                    onPressed: () => Navigator.pop(ctx),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+
+              // Settled Amount Card
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFF10B981), Color(0xFF047857)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      "Settled Amount (Disbursed)",
+                      style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      "₹${amtInr.toStringAsFixed(2)}",
+                      style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: Colors.white),
+                    ),
+                    if (amtUsdt > 0) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        "≈ ${amtUsdt.toStringAsFixed(2)} USDT Commission",
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.white70),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+
+              // Reference / UTR
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: AppTheme.pillDecoration(),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text("Reference / UTR", style: TextStyle(fontSize: 10, color: AppTheme.textMuted)),
+                          const SizedBox(height: 2),
+                          Text(refNo, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.textPrimary)),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.copy_rounded, color: AppTheme.mintGreen, size: 18),
+                      tooltip: "Copy Reference",
+                      onPressed: () {
+                        Clipboard.setData(ClipboardData(text: refNo));
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text("Reference copied to clipboard")),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+
+              // Date & Status Row
+              Row(
+                children: [
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: AppTheme.pillDecoration(),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text("Settlement Date", style: TextStyle(fontSize: 10, color: AppTheme.textMuted)),
+                          const SizedBox(height: 2),
+                          Text(formattedDate, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 11, color: AppTheme.textPrimary)),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+                    decoration: BoxDecoration(
+                      color: (isPaid ? AppTheme.mintGreen : AppTheme.goldAccent).withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Text(
+                      status,
+                      style: TextStyle(
+                        color: isPaid ? AppTheme.mintGreen : AppTheme.goldAccent,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+
+              // Beneficiary Bank Account
+              if (bank.isNotEmpty) ...[
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: AppTheme.pillDecoration(),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text("Beneficiary Bank Account", style: TextStyle(fontSize: 10, color: AppTheme.textMuted)),
+                      const SizedBox(height: 4),
+                      Text(
+                        "${bank["bankName"] ?? "Bank"} - ${bank["accountNumber"] ?? bank["upiId"] ?? ""}",
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: AppTheme.textPrimary),
+                      ),
+                      if (bank["accountHolderName"] != null) ...[
+                        const SizedBox(height: 2),
+                        Text("A/C Holder: ${bank["accountHolderName"]}", style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
+
+              const Text(
+                "• Payouts are automatically settled every Sunday at 10:00 PM IST directly to your verified bank account.",
+                style: TextStyle(fontSize: 11, color: AppTheme.textMuted, height: 1.3),
+              ),
+              const SizedBox(height: 16),
+
+              ElevatedButton(
+                onPressed: () => Navigator.pop(ctx),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.cardElevated,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                ),
+                child: const Text("Close"),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showAllSettlementsBottomSheet(BuildContext context, List<Map<String, dynamic>> settlements) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (bContext) => Container(
+        height: MediaQuery.of(context).size.height * 0.85,
+        decoration: const BoxDecoration(
+          color: AppTheme.bgCanvas,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: AppTheme.textMuted.withValues(alpha: 0.3),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      "Payout History",
+                      style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: AppTheme.textPrimary),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      "${settlements.length} Settled Record(s)",
+                      style: const TextStyle(fontSize: 12, color: AppTheme.textMuted),
+                    ),
+                  ],
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close_rounded, color: AppTheme.textMuted),
+                  onPressed: () => Navigator.pop(bContext),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Expanded(
+              child: settlements.isEmpty
+                  ? Center(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.history_rounded, size: 54, color: AppTheme.textMuted.withValues(alpha: 0.4)),
+                          const SizedBox(height: 12),
+                          const Text(
+                            "No settlements recorded yet",
+                            style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                          ),
+                          const SizedBox(height: 6),
+                          const Text(
+                            "Your accumulated commission is automatically settled\nevery Sunday at 10:00 PM IST.",
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 12, color: AppTheme.textMuted),
+                          ),
+                        ],
+                      ),
+                    )
+                  : ListView.separated(
+                      itemCount: settlements.length,
+                      separatorBuilder: (ctx, i) => const SizedBox(height: 10),
+                      itemBuilder: (ctx, i) {
+                        final wd = settlements[i];
+                        final status = wd["status"]?.toString() ?? "paid";
+                        final isPaid = status.toLowerCase() == "paid";
+                        final refNo = wd["reference"]?.toString() ?? "WD-SETTLE";
+                        final num amtInr = (wd["amountInr"] as num?) ?? 0;
+                        final String formattedDate = _formatDateTime(wd["createdAt"]);
+
+                        return InkWell(
+                          onTap: () => _showSettlementDetailsDialog(context, wd),
+                          borderRadius: BorderRadius.circular(16),
+                          child: Container(
+                            padding: const EdgeInsets.all(16),
+                            decoration: AppTheme.cardDecoration(borderRadius: 16),
+                            child: Row(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: (isPaid ? AppTheme.mintGreen : AppTheme.warningOrange).withValues(alpha: 0.15),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: Icon(
+                                    isPaid ? Icons.check_circle_rounded : Icons.pending_rounded,
+                                    color: isPaid ? AppTheme.mintGreen : AppTheme.warningOrange,
+                                    size: 22,
+                                  ),
+                                ),
+                                const SizedBox(width: 14),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(refNo, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.textPrimary)),
+                                      const SizedBox(height: 2),
+                                      Text(formattedDate, style: const TextStyle(fontSize: 11, color: AppTheme.textMuted)),
+                                    ],
+                                  ),
+                                ),
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: [
+                                    Text(
+                                      "₹${amtInr.toStringAsFixed(2)}",
+                                      style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15, color: AppTheme.textPrimary),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: (isPaid ? AppTheme.mintGreen : AppTheme.warningOrange).withValues(alpha: 0.15),
+                                        borderRadius: BorderRadius.circular(4),
+                                      ),
+                                      child: Text(
+                                        status.toUpperCase(),
+                                        style: TextStyle(
+                                          color: isPaid ? AppTheme.mintGreen : AppTheme.warningOrange,
+                                          fontSize: 9,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(width: 8),
+                                const Icon(Icons.chevron_right_rounded, color: AppTheme.textMuted, size: 20),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildPolicyItem({
     required IconData icon,
     required Color iconColor,
@@ -897,99 +1263,165 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             // ========================================================
             // SETTLEMENT HISTORY LIST (AUTOMATED WEEKLY LOG)
             // ========================================================
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: AppTheme.cardDecoration(borderRadius: 24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            withdrawalsAsync.when(
+              loading: () => Container(
+                padding: const EdgeInsets.all(20),
+                decoration: AppTheme.cardDecoration(borderRadius: 24),
+                child: const Center(child: CircularProgressIndicator(color: AppTheme.mintGreen)),
+              ),
+              error: (e, _) => Container(
+                padding: const EdgeInsets.all(20),
+                decoration: AppTheme.cardDecoration(borderRadius: 24),
+                child: Text("Failed to load payout history: $e", style: const TextStyle(color: AppTheme.textMuted)),
+              ),
+              data: (withdrawals) {
+                return Container(
+                  padding: const EdgeInsets.all(20),
+                  decoration: AppTheme.cardDecoration(borderRadius: 24),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text("Payout History", style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: AppTheme.textPrimary)),
-                          SizedBox(height: 2),
-                          Text("Automated Weekly Settlements", style: TextStyle(fontSize: 11, color: AppTheme.textMuted)),
-                        ],
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: AppTheme.mintGreen.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(8),
+                      InkWell(
+                        onTap: () => _showAllSettlementsBottomSheet(context, withdrawals),
+                        borderRadius: BorderRadius.circular(12),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    const Text("Payout History", style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: AppTheme.textPrimary)),
+                                    const SizedBox(width: 6),
+                                    const Icon(Icons.arrow_forward_ios_rounded, size: 13, color: AppTheme.mintGreen),
+                                  ],
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  withdrawals.isEmpty ? "Automated Weekly Settlements" : "${withdrawals.length} Settled Payments Recorded",
+                                  style: const TextStyle(fontSize: 11, color: AppTheme.textMuted),
+                                ),
+                              ],
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: AppTheme.mintGreen.withValues(alpha: 0.15),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: const Text(
+                                "EVERY SUNDAY 10 PM",
+                                style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: AppTheme.mintGreen),
+                              ),
+                            ),
+                          ],
                         ),
-                        child: const Text(
-                          "EVERY SUNDAY 10 PM",
-                          style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: AppTheme.mintGreen),
-                        ),
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  withdrawalsAsync.when(
-                    loading: () => const Center(child: CircularProgressIndicator(color: AppTheme.mintGreen)),
-                    error: (e, _) => Text("Failed: $e", style: const TextStyle(color: AppTheme.textMuted)),
-                    data: (withdrawals) {
-                      if (withdrawals.isEmpty) {
-                        return const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 12.0),
-                          child: Center(child: Text("No payouts recorded yet", style: TextStyle(color: AppTheme.textMuted, fontSize: 13))),
-                        );
-                      }
-                      return ListView.separated(
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        itemCount: withdrawals.length,
-                        separatorBuilder: (ctx, i) => const Divider(color: AppTheme.borderSubtle, height: 16),
-                        itemBuilder: (ctx, i) {
-                          final wd = withdrawals[i];
-                          final status = wd["status"]?.toString() ?? "pending";
-                          final isPaid = status.toLowerCase() == "paid";
-                          final refNo = wd["reference"]?.toString() ?? "WD-SETTLE";
-                          final num amtInr = (wd["amountInr"] as num?) ?? 0;
-                          final String date = wd["createdAt"] != null ? wd["createdAt"].toString().split("T").first : "";
-
-                          return Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                      const SizedBox(height: 14),
+                      if (withdrawals.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 14.0),
+                          child: InkWell(
+                            onTap: () => _showAllSettlementsBottomSheet(context, withdrawals),
+                            child: const Center(
+                              child: Column(
                                 children: [
-                                  Text(refNo, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.textPrimary)),
-                                  Text(date, style: const TextStyle(fontSize: 11, color: AppTheme.textMuted)),
+                                  Icon(Icons.history_rounded, size: 36, color: AppTheme.textMuted),
+                                  SizedBox(height: 6),
+                                  Text("No payouts recorded yet", style: TextStyle(color: AppTheme.textMuted, fontSize: 13, fontWeight: FontWeight.bold)),
+                                  SizedBox(height: 2),
+                                  Text("Tap to learn about automated Sunday settlements", style: TextStyle(color: AppTheme.mintGreen, fontSize: 11)),
                                 ],
                               ),
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.end,
-                                children: [
-                                  Text("₹${amtInr.toStringAsFixed(2)}", style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: AppTheme.textPrimary)),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                    decoration: BoxDecoration(
-                                      color: (isPaid ? AppTheme.mintGreen : AppTheme.warningOrange).withValues(alpha: 0.15),
-                                      borderRadius: BorderRadius.circular(4),
-                                    ),
-                                    child: Text(
-                                      status.toUpperCase(),
-                                      style: TextStyle(
-                                        color: isPaid ? AppTheme.mintGreen : AppTheme.warningOrange,
-                                        fontSize: 9,
-                                        fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        )
+                      else ...[
+                        ListView.separated(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          itemCount: withdrawals.length > 3 ? 3 : withdrawals.length,
+                          separatorBuilder: (ctx, i) => const Divider(color: AppTheme.borderSubtle, height: 16),
+                          itemBuilder: (ctx, i) {
+                            final wd = withdrawals[i];
+                            final status = wd["status"]?.toString() ?? "pending";
+                            final isPaid = status.toLowerCase() == "paid";
+                            final refNo = wd["reference"]?.toString() ?? "WD-SETTLE";
+                            final num amtInr = (wd["amountInr"] as num?) ?? 0;
+                            final String date = _formatDateTime(wd["createdAt"]);
+
+                            return InkWell(
+                              onTap: () => _showSettlementDetailsDialog(context, wd),
+                              borderRadius: BorderRadius.circular(10),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 4.0),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(refNo, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.textPrimary)),
+                                          const SizedBox(height: 2),
+                                          Text(date, style: const TextStyle(fontSize: 11, color: AppTheme.textMuted)),
+                                        ],
                                       ),
                                     ),
-                                  ),
-                                ],
+                                    Column(
+                                      crossAxisAlignment: CrossAxisAlignment.end,
+                                      children: [
+                                        Text("₹${amtInr.toStringAsFixed(2)}", style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: AppTheme.textPrimary)),
+                                        const SizedBox(height: 2),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                          decoration: BoxDecoration(
+                                            color: (isPaid ? AppTheme.mintGreen : AppTheme.warningOrange).withValues(alpha: 0.15),
+                                            borderRadius: BorderRadius.circular(4),
+                                          ),
+                                          child: Text(
+                                            status.toUpperCase(),
+                                            style: TextStyle(
+                                              color: isPaid ? AppTheme.mintGreen : AppTheme.warningOrange,
+                                              fontSize: 9,
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(width: 8),
+                                    const Icon(Icons.arrow_forward_ios_rounded, size: 12, color: AppTheme.textMuted),
+                                  ],
+                                ),
                               ),
-                            ],
-                          );
-                        },
-                      );
-                    },
+                            );
+                          },
+                        ),
+                        if (withdrawals.length > 3) ...[
+                          const SizedBox(height: 12),
+                          SizedBox(
+                            width: double.infinity,
+                            child: OutlinedButton(
+                              onPressed: () => _showAllSettlementsBottomSheet(context, withdrawals),
+                              style: OutlinedButton.styleFrom(
+                                side: const BorderSide(color: AppTheme.mintGreen, width: 1),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                padding: const EdgeInsets.symmetric(vertical: 10),
+                              ),
+                              child: Text(
+                                "View All ${withdrawals.length} Settlements",
+                                style: const TextStyle(color: AppTheme.mintGreen, fontWeight: FontWeight.bold, fontSize: 12),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ],
                   ),
-                ],
-              ),
+                );
+              },
             ),
             const SizedBox(height: 20),
 

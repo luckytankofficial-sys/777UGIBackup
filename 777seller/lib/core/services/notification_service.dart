@@ -62,6 +62,8 @@ class NotificationService {
         );
 
         await androidPlugin?.createNotificationChannel(channel);
+        // Explicitly request notification permission immediately on app startup / install
+        await requestPermission();
       }
 
       _initialized = true;

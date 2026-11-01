@@ -86,10 +86,11 @@ class AppTheme {
         margin: EdgeInsets.zero,
       ),
 
-      textTheme: GoogleFonts.plusJakartaSansTextTheme(
+      textTheme: GoogleFonts.robotoTextTheme(
         (isDark ? ThemeData.dark() : ThemeData.light()).textTheme.apply(
           bodyColor: textPrimary,
           displayColor: textPrimary,
+          fontSizeFactor: 0.94,
         ),
       ),
 
