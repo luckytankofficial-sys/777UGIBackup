@@ -1,6 +1,7 @@
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "../../core/theme/theme.dart";
+import "../../core/widgets/live_refresh_button.dart";
 import "../dashboard/partner_providers.dart";
 
 class MerchantsScreen extends ConsumerStatefulWidget {
@@ -128,10 +129,16 @@ class _MerchantsScreenState extends ConsumerState<MerchantsScreen> {
       appBar: AppBar(
         title: const Text("Merchants"),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh, color: AppTheme.mintGreen),
-            onPressed: () => ref.invalidate(partnerMerchantsProvider),
+          LiveRefreshButton(
+            onRefresh: () async {
+              ref.invalidate(partnerMerchantsProvider);
+              await Future.delayed(const Duration(milliseconds: 300));
+            },
+            tooltip: "Refresh Merchants",
+            color: AppTheme.mintGreen,
+            successMessage: "Merchants List Synced ✅",
           ),
+          const SizedBox(width: 8),
         ],
       ),
       body: Column(

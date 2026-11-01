@@ -79,32 +79,7 @@ class AuthNotifier extends Notifier<AuthState> {
     final email = await storage.getPartnerEmail();
     final refCode = await storage.getReferralCode();
 
-    // Verify session status with backend to immediately catch deboarded accounts
-    if (id != null && id.isNotEmpty) {
-      try {
-        final dio = ref.read(dioProvider);
-        final response = await dio.get("/partner/dashboard/$id");
-        if (response.data["isDeboarded"] == true ||
-            response.data["partner"]?["role"] == "deboarded") {
-          await triggerDeboarded(
-            message: response.data["message"]?.toString() ??
-                "You have been deboarded from the system.\nPlease contact customer support for more assistance.",
-          );
-          return;
-        }
-      } on DioException catch (e) {
-        if (e.response?.statusCode == 403 &&
-            (e.response?.data?["isDeboarded"] == true ||
-                e.response?.data?["error"]?.toString().toLowerCase().contains("deboard") == true)) {
-          final msg = e.response?.data?["message"]?.toString() ??
-              e.response?.data?["error"]?.toString() ??
-              "You have been deboarded from the system.\nPlease contact customer support for more assistance.";
-          await triggerDeboarded(message: msg);
-          return;
-        }
-      } catch (_) {}
-    }
-
+    // Immediately authenticate with cached credentials so the app opens instantly (0ms delay)
     state = state.copyWith(
       isAuthenticated: true,
       partnerId: id,
@@ -112,6 +87,30 @@ class AuthNotifier extends Notifier<AuthState> {
       email: email,
       referralCode: refCode,
     );
+
+    // Verify session status with backend asynchronously in background to catch deboarded accounts
+    if (id != null && id.isNotEmpty) {
+      final dio = ref.read(dioProvider);
+      dio.get("/partner/dashboard/$id").then((response) async {
+        if (response.data["isDeboarded"] == true ||
+            response.data["partner"]?["role"] == "deboarded") {
+          await triggerDeboarded(
+            message: response.data["message"]?.toString() ??
+                "You have been deboarded from the system.\nPlease contact customer support for more assistance.",
+          );
+        }
+      }).catchError((e) async {
+        if (e is DioException &&
+            e.response?.statusCode == 403 &&
+            (e.response?.data?["isDeboarded"] == true ||
+                e.response?.data?["error"]?.toString().toLowerCase().contains("deboard") == true)) {
+          final msg = e.response?.data?["message"]?.toString() ??
+              e.response?.data?["error"]?.toString() ??
+              "You have been deboarded from the system.\nPlease contact customer support for more assistance.";
+          await triggerDeboarded(message: msg);
+        }
+      });
+    }
   }
 
   Future<bool> login(String email, String password) async {

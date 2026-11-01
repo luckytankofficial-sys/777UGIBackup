@@ -1384,6 +1384,12 @@ async function getPartnerDashboard(partnerId) {
       totalCommissionEarnedInr: totalCommissionInr,
       totalVolumeUsdt: enriched.totalVolumeUsdt || 0,
       pendingWithdrawalInr: 0
+    },
+    support: {
+      telegramSeller: settings.supportTelegramSeller || 'https://t.me/G_777_bot',
+      telegramAgent: settings.supportTelegramAgent || 'https://t.me/G_777_agent_desk',
+      notice: settings.supportNotice || '',
+      telegramChannel: settings.telegramLink || ''
     }
   };
 }

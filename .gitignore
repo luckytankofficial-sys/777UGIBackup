@@ -47,3 +47,4 @@ logs/
 
 # Mobile APK builds
 *.apk
+!777landingpage/download/*.apk

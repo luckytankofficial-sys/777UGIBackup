@@ -5,6 +5,7 @@ import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:url_launcher/url_launcher.dart";
 import "../../core/theme/theme.dart";
 import "../../core/utils/telegram_help_desk.dart";
+import "../../core/widgets/live_refresh_button.dart";
 import "../dashboard/partner_providers.dart";
 
 class OnboardSellerScreen extends ConsumerStatefulWidget {
@@ -385,10 +386,15 @@ Please ensure you provide valid credentials during onboarding.""";
       appBar: AppBar(
         title: const Text("Onboard Merchants"),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh_rounded, color: AppTheme.primaryColor),
-            onPressed: () => ref.invalidate(partnerDashboardProvider),
+          LiveRefreshButton(
+            onRefresh: () async {
+              ref.invalidate(partnerDashboardProvider);
+              await Future.delayed(const Duration(milliseconds: 300));
+            },
+            tooltip: "Refresh Status",
+            successMessage: "Partner Status Synced ✅",
           ),
+          const SizedBox(width: 8),
         ],
       ),
       body: dashboardAsync.when(

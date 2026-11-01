@@ -1,4 +1,5 @@
 import "package:flutter/material.dart";
+import "package:google_fonts/google_fonts.dart";
 
 class AppTheme {
   // Primary & Accent - Exact Match to 777 Seller App
@@ -164,14 +165,11 @@ class AppTheme {
         ),
         margin: EdgeInsets.zero,
       ),
-      textTheme: const TextTheme(
-        headlineLarge: TextStyle(fontSize: 32, fontWeight: FontWeight.w800, color: darkTextPrimary, letterSpacing: -1),
-        headlineMedium: TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: darkTextPrimary, letterSpacing: -0.5),
-        titleLarge: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: darkTextPrimary),
-        titleMedium: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: darkTextPrimary),
-        bodyLarge: TextStyle(fontSize: 16, color: darkTextPrimary, height: 1.5),
-        bodyMedium: TextStyle(fontSize: 14, color: darkTextSecondary, height: 1.5),
-        labelLarge: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: darkTextPrimary),
+      textTheme: GoogleFonts.plusJakartaSansTextTheme(
+        ThemeData.dark().textTheme.apply(
+          bodyColor: darkTextPrimary,
+          displayColor: darkTextPrimary,
+        ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,

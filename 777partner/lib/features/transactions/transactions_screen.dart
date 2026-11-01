@@ -3,6 +3,7 @@ import "package:flutter/services.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:intl/intl.dart";
 import "../../core/theme/theme.dart";
+import "../../core/widgets/live_refresh_button.dart";
 import "../dashboard/partner_providers.dart";
 
 enum TxStatus { approved, pending, rejected }
@@ -589,10 +590,17 @@ Date: $formattedDate
         backgroundColor: AppTheme.bgCanvas,
         elevation: 0,
         actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh, color: AppTheme.mintGreen),
-            onPressed: () => ref.invalidate(partnerTransactionsProvider),
+          LiveRefreshButton(
+            onRefresh: () async {
+              ref.invalidate(partnerTransactionsProvider);
+              ref.invalidate(partnerDashboardProvider);
+              await Future.delayed(const Duration(milliseconds: 300));
+            },
+            tooltip: "Refresh Transactions",
+            color: AppTheme.mintGreen,
+            successMessage: "Transactions Ledger Synced ✅",
           ),
+          const SizedBox(width: 8),
         ],
       ),
       body: Column(

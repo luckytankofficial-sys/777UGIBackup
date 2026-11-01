@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
 
 class AppTheme {
   // Primary & Accent - High Contrast for Fintech
@@ -85,14 +86,11 @@ class AppTheme {
         margin: EdgeInsets.zero,
       ),
 
-      textTheme: TextTheme(
-        headlineLarge: TextStyle(fontSize: 32, fontWeight: FontWeight.w800, color: textPrimary, letterSpacing: -1),
-        headlineMedium: TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: textPrimary, letterSpacing: -0.5),
-        titleLarge: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: textPrimary),
-        titleMedium: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: textPrimary),
-        bodyLarge: TextStyle(fontSize: 16, color: textPrimary, height: 1.5),
-        bodyMedium: TextStyle(fontSize: 14, color: textSecondary, height: 1.5),
-        labelLarge: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: textPrimary),
+      textTheme: GoogleFonts.plusJakartaSansTextTheme(
+        (isDark ? ThemeData.dark() : ThemeData.light()).textTheme.apply(
+          bodyColor: textPrimary,
+          displayColor: textPrimary,
+        ),
       ),
 
       inputDecorationTheme: InputDecorationTheme(

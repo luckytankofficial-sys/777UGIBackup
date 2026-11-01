@@ -2,6 +2,7 @@ import "dart:async";
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "../../core/theme/theme.dart";
+import "../../core/widgets/live_refresh_button.dart";
 import "../auth/auth_controller.dart";
 import "partner_providers.dart";
 
@@ -29,8 +30,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   @override
   void initState() {
     super.initState();
-    // Auto sync rates and partner earnings every 10 seconds in background
-    _refreshTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+    // Auto sync rates and partner earnings every 3 seconds in background
+    _refreshTimer = Timer.periodic(const Duration(seconds: 3), (_) {
       if (mounted) {
         ref.invalidate(partnerDashboardProvider);
       }
@@ -85,10 +86,15 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           ],
         ),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh_rounded, color: AppTheme.primaryColor),
-            tooltip: "Refresh",
-            onPressed: () => ref.invalidate(partnerDashboardProvider),
+          LiveRefreshButton(
+            onRefresh: () async {
+              ref.invalidate(partnerDashboardProvider);
+              ref.invalidate(partnerTransactionsProvider);
+              ref.invalidate(partnerMerchantsProvider);
+              await Future.delayed(const Duration(milliseconds: 300));
+            },
+            tooltip: "Sync Database",
+            successMessage: "Dashboard & Ledger Synced ✅",
           ),
           const SizedBox(width: 8),
         ],
@@ -434,16 +440,31 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                                 ),
                               ],
                             ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: AppTheme.primaryColor.withValues(alpha: 0.15),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: const Text(
-                                "REALTIME",
-                                style: TextStyle(color: AppTheme.primaryColor, fontSize: 10, fontWeight: FontWeight.w800),
-                              ),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: AppTheme.primaryColor.withValues(alpha: 0.15),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: const Text(
+                                    "REALTIME",
+                                    style: TextStyle(color: AppTheme.primaryColor, fontSize: 10, fontWeight: FontWeight.w800),
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                LiveRefreshButton(
+                                  onRefresh: () async {
+                                    ref.invalidate(partnerDashboardProvider);
+                                    await Future.delayed(const Duration(milliseconds: 300));
+                                  },
+                                  tooltip: "Refresh Live Rates",
+                                  size: 18,
+                                  successMessage: "USDT Rates Updated Live ✅",
+                                ),
+                              ],
                             ),
                           ],
                         ),

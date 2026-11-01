@@ -1,7 +1,9 @@
+import "dart:async";
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "../../core/theme/theme.dart";
 import "../dashboard/dashboard_screen.dart";
+import "../dashboard/partner_providers.dart";
 import "../merchants/merchants_screen.dart";
 import "../onboard/onboard_seller_screen.dart";
 import "../transactions/transactions_screen.dart";
@@ -14,11 +16,55 @@ class MainShellScreen extends ConsumerStatefulWidget {
   ConsumerState<MainShellScreen> createState() => _MainShellScreenState();
 }
 
-class _MainShellScreenState extends ConsumerState<MainShellScreen> {
+class _MainShellScreenState extends ConsumerState<MainShellScreen> with WidgetsBindingObserver {
   int _currentIndex = 0;
+  Timer? _realtimeSyncTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _startRealtimeSync();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _realtimeSyncTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _syncAllData();
+    }
+  }
+
+  void _startRealtimeSync() {
+    _realtimeSyncTimer?.cancel();
+    // Fast 3-second heartbeat to ensure admin approvals reflect in partner app instantly
+    _realtimeSyncTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+      if (mounted) {
+        ref.invalidate(partnerDashboardProvider);
+        if (_currentIndex == 1) ref.invalidate(partnerMerchantsProvider);
+        if (_currentIndex == 3) ref.invalidate(partnerTransactionsProvider);
+      }
+    });
+  }
+
+  void _syncAllData() {
+    if (!mounted) return;
+    ref.invalidate(partnerDashboardProvider);
+    ref.invalidate(partnerMerchantsProvider);
+    ref.invalidate(partnerTransactionsProvider);
+  }
 
   void _onItemTapped(int index) {
     setState(() => _currentIndex = index);
+    if (index == 0) ref.invalidate(partnerDashboardProvider);
+    if (index == 1) ref.invalidate(partnerMerchantsProvider);
+    if (index == 3) ref.invalidate(partnerTransactionsProvider);
   }
 
   @override
