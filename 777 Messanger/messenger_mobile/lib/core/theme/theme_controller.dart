@@ -27,3 +27,4 @@ class ThemeController {
     } catch (_) {}
   }
 }
+

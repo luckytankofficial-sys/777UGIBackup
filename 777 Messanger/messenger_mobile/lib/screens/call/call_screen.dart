@@ -29,7 +29,13 @@ class CallScreen extends ConsumerWidget {
     }
 
     final isCaller = session?.isCaller(myId) ?? true;
-    final otherPartyName = isCaller ? (session?.receiverId ?? 'Agent') : (session?.callerName ?? 'Partner');
+    final otherPartyName = isCaller
+        ? ((session?.receiverName.isNotEmpty == true && session!.receiverName != 'Partner')
+            ? session.receiverName
+            : 'Partner Agent')
+        : ((session?.callerName.isNotEmpty == true && session!.callerName != 'Agent')
+            ? session.callerName
+            : 'Partner Agent');
     final isVideo = session?.callType != 'audio';
 
     return PopScope(

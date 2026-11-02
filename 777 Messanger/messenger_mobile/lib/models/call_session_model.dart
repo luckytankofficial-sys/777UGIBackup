@@ -5,6 +5,7 @@ class CallSessionModel {
   final String callerId;
   final String callerName;
   final String receiverId;
+  final String receiverName;
   final String callType; // audio, video, screen_share
   final CallStatus status;
   final DateTime startedAt;
@@ -14,6 +15,7 @@ class CallSessionModel {
     required this.callerId,
     required this.callerName,
     required this.receiverId,
+    this.receiverName = 'Partner',
     this.callType = 'video',
     this.status = CallStatus.idle,
     required this.startedAt,
@@ -26,6 +28,7 @@ class CallSessionModel {
     String? callerId,
     String? callerName,
     String? receiverId,
+    String? receiverName,
     String? callType,
     CallStatus? status,
     DateTime? startedAt,
@@ -35,6 +38,7 @@ class CallSessionModel {
       callerId: callerId ?? this.callerId,
       callerName: callerName ?? this.callerName,
       receiverId: receiverId ?? this.receiverId,
+      receiverName: receiverName ?? this.receiverName,
       callType: callType ?? this.callType,
       status: status ?? this.status,
       startedAt: startedAt ?? this.startedAt,

@@ -200,12 +200,17 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen> {
           children: [
             CircleAvatar(
               radius: 22,
-              backgroundColor: color.withValues(alpha: 0.2),
-              child: Icon(
-                isAdmin ? Icons.shield_rounded : Icons.account_balance_wallet_rounded,
-                color: color,
-                size: 24,
-              ),
+              backgroundColor: isAdmin ? Colors.black : color.withValues(alpha: 0.2),
+              child: isAdmin
+                  ? Padding(
+                      padding: const EdgeInsets.all(4),
+                      child: Image.asset('assets/logo.png', fit: BoxFit.contain),
+                    )
+                  : Icon(
+                      Icons.account_balance_wallet_rounded,
+                      color: color,
+                      size: 24,
+                    ),
             ),
             Positioned(
               right: 0,
@@ -225,7 +230,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen> {
           children: [
             Flexible(
               child: Text(
-                desk.title,
+                desk.isAdminDesk ? 'Official Triple 7 Admin Desk' : desk.title,
                 style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.bold,
@@ -238,7 +243,9 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen> {
           ],
         ),
         subtitle: Text(
-          desk.lastMessage?.content ?? desk.subtitle ?? 'System Desk',
+          desk.isAdminDesk
+              ? (desk.lastMessage?.content ?? 'Priority Direct Line • Executive Escalations')
+              : (desk.lastMessage?.content ?? desk.subtitle ?? 'System Desk'),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
@@ -347,3 +354,4 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen> {
     );
   }
 }
+

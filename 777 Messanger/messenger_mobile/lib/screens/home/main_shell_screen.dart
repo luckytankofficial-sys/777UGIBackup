@@ -108,9 +108,9 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> {
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  '777 Messenger',
-                  style: TextStyle(
+                Text(
+                  agent?.isAdmin == true ? 'Triple 7 Admin Desk' : 'Triple 7 Messenger',
+                  style: const TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w900,
                     letterSpacing: 0.5,
@@ -119,7 +119,7 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> {
                 ),
                 if (agent != null)
                   Text(
-                    'Partner: ${agent.referralCode}',
+                    agent.isAdmin ? 'Executive Administration' : 'Partner: ${agent.referralCode}',
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,

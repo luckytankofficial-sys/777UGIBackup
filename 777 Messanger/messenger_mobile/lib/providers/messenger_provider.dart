@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/env_config.dart';
+import '../core/services/local_chat_storage.dart';
 import '../core/services/socket_service.dart';
 import '../models/agent_model.dart';
 import '../models/conversation_model.dart';
@@ -69,18 +70,37 @@ class MessengerNotifier extends Notifier<MessengerState> {
   void _setupSocketListeners() {
     final socket = SocketService.instance;
 
-    socket.onMessageReceived = (MessageModel msg) {
+    socket.onMessageReceived = (MessageModel msg) async {
+      // 1. Immediately persist to phone's local storage
+      await LocalChatStorage.saveMessage(msg);
+
+      // 2. Update local state
       final currentMap = Map<String, List<MessageModel>>.from(state.messagesByConv);
       final list = List<MessageModel>.from(currentMap[msg.conversationId] ?? []);
       
-      // Avoid duplicate by ID
       if (!list.any((m) => m.id == msg.id)) {
         list.add(msg);
       }
       currentMap[msg.conversationId] = list;
 
-      // Also update last message in conversation list
       final updatedDirect = state.directConversations.map((c) {
+        if (c.id == msg.conversationId) {
+          return ConversationModel(
+            id: c.id,
+            type: c.type,
+            isPinned: c.isPinned,
+            title: c.title,
+            subtitle: c.subtitle,
+            lastMessage: msg,
+            lastMessageAt: msg.createdAt,
+            isOnline: c.isOnline,
+            otherParticipant: c.otherParticipant,
+          );
+        }
+        return c;
+      }).toList();
+
+      final updatedPinned = state.pinnedDesks.map((c) {
         if (c.id == msg.conversationId) {
           return ConversationModel(
             id: c.id,
@@ -100,6 +120,7 @@ class MessengerNotifier extends Notifier<MessengerState> {
       state = state.copyWith(
         messagesByConv: currentMap,
         directConversations: updatedDirect,
+        pinnedDesks: updatedPinned,
       );
     };
 
@@ -135,6 +156,7 @@ class MessengerNotifier extends Notifier<MessengerState> {
             email: a.email,
             phone: a.phone,
             referralCode: a.referralCode,
+            role: a.role,
             isOnline: isOnline,
             lastSeen: isOnline ? 'Online' : 'Recently active',
           );
@@ -158,8 +180,10 @@ class MessengerNotifier extends Notifier<MessengerState> {
   }
 
   Future<void> fetchConversations() async {
-    final token = ref.read(authProvider).token;
-    if (token == null) return;
+    final auth = ref.read(authProvider);
+    final token = auth.token;
+    final agent = auth.agent;
+    if (token == null || agent == null) return;
 
     state = state.copyWith(isLoading: true, error: null);
     try {
@@ -175,6 +199,41 @@ class MessengerNotifier extends Notifier<MessengerState> {
         final directList = (data['conversations'] as List? ?? [])
             .map((j) => ConversationModel.fromJson(Map<String, dynamic>.from(j)))
             .toList();
+
+        // Overlay local last messages
+        for (int i = 0; i < pinnedList.length; i++) {
+          final lastLocal = await LocalChatStorage.getLastMessage(pinnedList[i].id);
+          if (lastLocal != null) {
+            pinnedList[i] = ConversationModel(
+              id: pinnedList[i].id,
+              type: pinnedList[i].type,
+              isPinned: pinnedList[i].isPinned,
+              title: pinnedList[i].title,
+              subtitle: pinnedList[i].subtitle,
+              lastMessage: lastLocal,
+              lastMessageAt: lastLocal.createdAt,
+              isOnline: pinnedList[i].isOnline,
+              otherParticipant: pinnedList[i].otherParticipant,
+            );
+          }
+        }
+
+        for (int i = 0; i < directList.length; i++) {
+          final lastLocal = await LocalChatStorage.getLastMessage(directList[i].id);
+          if (lastLocal != null) {
+            directList[i] = ConversationModel(
+              id: directList[i].id,
+              type: directList[i].type,
+              isPinned: directList[i].isPinned,
+              title: directList[i].title,
+              subtitle: directList[i].subtitle,
+              lastMessage: lastLocal,
+              lastMessageAt: lastLocal.createdAt,
+              isOnline: directList[i].isOnline,
+              otherParticipant: directList[i].otherParticipant,
+            );
+          }
+        }
 
         state = state.copyWith(
           isLoading: false,
@@ -209,26 +268,11 @@ class MessengerNotifier extends Notifier<MessengerState> {
   }
 
   Future<void> fetchMessages(String conversationId) async {
-    final token = ref.read(authProvider).token;
-    if (token == null) return;
-
-    try {
-      final url = '${EnvConfig.apiBaseUrl}/messenger/messages/$conversationId';
-      final response = await _dio.get(url, options: Options(headers: _getAuthHeaders()));
-      final data = response.data;
-
-      if (data['success'] == true) {
-        final list = (data['messages'] as List? ?? [])
-            .map((j) => MessageModel.fromJson(Map<String, dynamic>.from(j)))
-            .toList();
-
-        final currentMap = Map<String, List<MessageModel>>.from(state.messagesByConv);
-        currentMap[conversationId] = list;
-        state = state.copyWith(messagesByConv: currentMap);
-      }
-    } catch (e) {
-      if (kDebugMode) print('[MessengerNotifier] fetchMessages error: $e');
-    }
+    // 1. Immediately load from phone's local storage! (Zero Database Dependency)
+    final localList = await LocalChatStorage.getMessages(conversationId);
+    final currentMap = Map<String, List<MessageModel>>.from(state.messagesByConv);
+    currentMap[conversationId] = localList;
+    state = state.copyWith(messagesByConv: currentMap);
   }
 
   void sendMessage({
@@ -236,31 +280,77 @@ class MessengerNotifier extends Notifier<MessengerState> {
     required String content,
     String messageType = 'text',
     String? mediaUrl,
-  }) {
+  }) async {
     final auth = ref.read(authProvider);
     final agent = auth.agent;
     if (agent == null) return;
 
-    // Optimistically add to local messages
+    final msgId = 'msg_${DateTime.now().millisecondsSinceEpoch}';
     final tempMsg = MessageModel(
-      id: 'local_${DateTime.now().millisecondsSinceEpoch}',
+      id: msgId,
       conversationId: conversationId,
       senderId: agent.id,
       senderName: agent.name,
       content: content,
       messageType: messageType,
       mediaUrl: mediaUrl,
-      deliveryStatus: 'sending',
+      deliveryStatus: 'sent',
       createdAt: DateTime.now(),
     );
 
+    // 1. Persist to phone's local storage immediately
+    await LocalChatStorage.saveMessage(tempMsg);
+
+    // 2. Optimistically add to Riverpod state
     final currentMap = Map<String, List<MessageModel>>.from(state.messagesByConv);
     final list = List<MessageModel>.from(currentMap[conversationId] ?? []);
-    list.add(tempMsg);
+    if (!list.any((m) => m.id == tempMsg.id)) {
+      list.add(tempMsg);
+    }
     currentMap[conversationId] = list;
-    state = state.copyWith(messagesByConv: currentMap);
 
-    // Send via socket
+    // Update conversation meta in list
+    final updatedDirect = state.directConversations.map((c) {
+      if (c.id == conversationId) {
+        return ConversationModel(
+          id: c.id,
+          type: c.type,
+          isPinned: c.isPinned,
+          title: c.title,
+          subtitle: c.subtitle,
+          lastMessage: tempMsg,
+          lastMessageAt: tempMsg.createdAt,
+          isOnline: c.isOnline,
+          otherParticipant: c.otherParticipant,
+        );
+      }
+      return c;
+    }).toList();
+
+    final updatedPinned = state.pinnedDesks.map((c) {
+      if (c.id == conversationId) {
+        return ConversationModel(
+          id: c.id,
+          type: c.type,
+          isPinned: c.isPinned,
+          title: c.title,
+          subtitle: c.subtitle,
+          lastMessage: tempMsg,
+          lastMessageAt: tempMsg.createdAt,
+          isOnline: c.isOnline,
+          otherParticipant: c.otherParticipant,
+        );
+      }
+      return c;
+    }).toList();
+
+    state = state.copyWith(
+      messagesByConv: currentMap,
+      directConversations: updatedDirect,
+      pinnedDesks: updatedPinned,
+    );
+
+    // 3. Send via socket in real-time
     SocketService.instance.sendMessage(
       conversationId: conversationId,
       senderId: agent.id,

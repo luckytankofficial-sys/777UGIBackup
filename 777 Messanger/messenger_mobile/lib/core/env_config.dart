@@ -14,3 +14,4 @@ class EnvConfig {
     defaultValue: 'https://call777.vercel.app',
   );
 }
+

@@ -53,3 +53,4 @@ class MessageModel {
     'createdAt': createdAt.toIso8601String(),
   };
 }
+

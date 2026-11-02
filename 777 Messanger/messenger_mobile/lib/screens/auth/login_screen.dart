@@ -103,7 +103,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
                 // Title & Subtitle
                 Text(
-                  '777 MESSENGER',
+                  'TRIPLE 7 MESSENGER',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 26,
@@ -139,7 +139,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          'Authorized 777 Partners Only • No Public Signups',
+                          'Authorized 777 Partners & Admin Desk Only',
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
@@ -158,7 +158,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   controller: _idController,
                   style: TextStyle(color: AppTheme.textPrimary, fontSize: 15),
                   decoration: InputDecoration(
-                    labelText: 'Partner ID / Email / Referral Code',
+                    labelText: 'Partner ID / Admin Username / Referral Code',
                     labelStyle: TextStyle(color: AppTheme.textSecondary),
                     prefixIcon: Icon(Icons.badge_outlined, color: AppTheme.primaryColor),
                     filled: true,
@@ -227,7 +227,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
                             Text(
-                              'LOGIN TO 777 MESSENGER',
+                              'LOGIN TO TRIPLE 7 MESSENGER',
                               style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, letterSpacing: 1.0),
                             ),
                             SizedBox(width: 8),
@@ -253,3 +253,4 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     );
   }
 }
+

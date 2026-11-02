@@ -21,7 +21,6 @@ class ChatScreen extends ConsumerStatefulWidget {
 class _ChatScreenState extends ConsumerState<ChatScreen> {
   final TextEditingController _msgController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
-  bool _isComposing = false;
 
   @override
   void initState() {
@@ -58,7 +57,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     );
 
     _msgController.clear();
-    setState(() => _isComposing = false);
     Future.delayed(const Duration(milliseconds: 100), _scrollToBottom);
   }
 
@@ -108,23 +106,24 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             CircleAvatar(
               radius: 19,
               backgroundColor: widget.conversation.isAdminDesk
-                  ? AppTheme.adminGold.withValues(alpha: 0.2)
+                  ? Colors.black
                   : widget.conversation.isSettlementDesk
                       ? AppTheme.settleBlue.withValues(alpha: 0.2)
                       : AppTheme.primaryColor.withValues(alpha: 0.15),
-              child: Icon(
-                widget.conversation.isAdminDesk
-                    ? Icons.shield_rounded
-                    : widget.conversation.isSettlementDesk
-                        ? Icons.account_balance_wallet_rounded
-                        : Icons.person_rounded,
-                color: widget.conversation.isAdminDesk
-                    ? AppTheme.adminGold
-                    : widget.conversation.isSettlementDesk
-                        ? AppTheme.settleBlue
-                        : AppTheme.primaryColor,
-                size: 20,
-              ),
+              child: widget.conversation.isAdminDesk
+                  ? Padding(
+                      padding: const EdgeInsets.all(3),
+                      child: Image.asset('assets/logo.png', fit: BoxFit.contain),
+                    )
+                  : Icon(
+                      widget.conversation.isSettlementDesk
+                          ? Icons.account_balance_wallet_rounded
+                          : Icons.person_rounded,
+                      color: widget.conversation.isSettlementDesk
+                          ? AppTheme.settleBlue
+                          : AppTheme.primaryColor,
+                      size: 20,
+                    ),
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -135,7 +134,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                     children: [
                       Flexible(
                         child: Text(
-                          widget.conversation.title,
+                          widget.conversation.isAdminDesk
+                              ? 'Official Triple 7 Admin Desk'
+                              : widget.conversation.title,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 15,
@@ -219,11 +220,42 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             Expanded(
               child: messages.isEmpty
                   ? Center(
-                      child: Text(
-                        'No messages yet.\nStart the conversation below.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: AppTheme.textMuted, fontSize: 13),
-                      ),
+                      child: widget.conversation.isAdminDesk
+                          ? Container(
+                              margin: const EdgeInsets.all(24),
+                              padding: const EdgeInsets.all(20),
+                              decoration: BoxDecoration(
+                                color: AppTheme.surfaceElevated,
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(color: AppTheme.borderColor),
+                              ),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Image.asset('assets/logo.png', width: 48, height: 48),
+                                  const SizedBox(height: 12),
+                                  Text(
+                                    'Official Triple 7 Admin Desk',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 16,
+                                      color: AppTheme.textPrimary,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    'Send any urgent merchant queries, manual deposit verifications, or partner escalations here. Messages are stored on your device only.',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(fontSize: 12, color: AppTheme.textSecondary, height: 1.4),
+                                  ),
+                                ],
+                              ),
+                            )
+                          : Text(
+                              'No messages yet.\nStart the conversation below.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: AppTheme.textMuted, fontSize: 13),
+                            ),
                     )
                   : ListView.builder(
                       controller: _scrollController,
@@ -259,12 +291,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                         style: TextStyle(color: AppTheme.textPrimary, fontSize: 14),
                         maxLines: 4,
                         minLines: 1,
+                        textInputAction: TextInputAction.send,
+                        onSubmitted: (_) => _handleSendMessage(),
                         onChanged: (text) {
-                          final composing = text.trim().isNotEmpty;
-                          if (composing != _isComposing) {
-                            setState(() => _isComposing = composing);
-                            ref.read(messengerProvider.notifier).sendTyping(widget.conversation.id, composing);
-                          }
+                          ref.read(messengerProvider.notifier).sendTyping(widget.conversation.id, text.trim().isNotEmpty);
                         },
                         decoration: InputDecoration(
                           hintText: isDesk ? 'Type message to ${widget.conversation.title}...' : 'Type a message...',
@@ -279,14 +309,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   const SizedBox(width: 6),
                   CircleAvatar(
                     radius: 21,
-                    backgroundColor: _isComposing ? AppTheme.primaryColor : AppTheme.surfaceElevated,
+                    backgroundColor: AppTheme.primaryColor,
                     child: IconButton(
-                      icon: Icon(
+                      icon: const Icon(
                         Icons.send_rounded,
-                        color: _isComposing ? Colors.white : AppTheme.textMuted,
+                        color: Colors.white,
                         size: 19,
                       ),
-                      onPressed: _isComposing ? _handleSendMessage : null,
+                      onPressed: _handleSendMessage,
                     ),
                   ),
                 ],
@@ -327,13 +357,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (!isMe && !widget.conversation.isSystem) ...[
+              if (!isMe) ...[
                 Text(
-                  msg.senderName,
-                  style: const TextStyle(
+                  msg.senderId == 'sys_admin' ? 'Official Triple 7 Admin Desk' : msg.senderName,
+                  style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.bold,
-                    color: AppTheme.primaryLight,
+                    color: msg.senderId == 'sys_admin' ? AppTheme.adminGold : AppTheme.primaryLight,
                   ),
                 ),
                 const SizedBox(height: 2),
@@ -381,3 +411,4 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     );
   }
 }
+

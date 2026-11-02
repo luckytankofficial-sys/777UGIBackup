@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/services/local_chat_storage.dart';
 import '../../core/theme/app_theme.dart';
 import '../../models/agent_model.dart';
 import '../../models/conversation_model.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/call_provider.dart';
 import '../../providers/messenger_provider.dart';
 import '../call/call_screen.dart';
@@ -34,8 +36,11 @@ class _DirectoryScreenState extends ConsumerState<DirectoryScreen> {
   }
 
   void _openChatWithAgent(AgentModel agent) {
+    final myId = ref.read(authProvider).agent?.id ?? '';
+    final convId = LocalChatStorage.getDirectConvId(myId, agent.id);
+
     final conv = ConversationModel(
-      id: 'direct_${agent.id}',
+      id: convId,
       type: 'direct',
       title: agent.name,
       subtitle: agent.referralCode,
@@ -53,7 +58,7 @@ class _DirectoryScreenState extends ConsumerState<DirectoryScreen> {
   void _callAgent(AgentModel agent, String callType) async {
     await ref.read(callProvider.notifier).startOutgoingCall(
       receiverId: agent.id,
-      receiverName: agent.name,
+      receiverName: '${agent.name} (${agent.referralCode})',
       callType: callType,
     );
 
@@ -291,3 +296,4 @@ class _DirectoryScreenState extends ConsumerState<DirectoryScreen> {
     );
   }
 }
+
