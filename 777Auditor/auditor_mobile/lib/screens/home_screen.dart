@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../core/models/network_model.dart';
 import '../core/models/audit_record.dart';
 import '../core/theme/app_theme.dart';
+import '../core/theme/theme_controller.dart';
 import '../services/auth_service.dart';
 import '../services/audit_history_service.dart';
 import '../services/blockchain_service.dart';
@@ -29,11 +30,12 @@ class _HomeScreenState extends State<HomeScreen> {
   String? _errorMessage;
 
   String _partnerName = 'Partner';
+  Map<String, String> _partnerProfile = {};
 
   VerificationResult? _txResult;
   Map<String, String> _adminWallets = {};
   Timer? _realtimeSyncTimer;
-  bool _isWalletsExpanded = true;
+  bool _isWalletsExpanded = false;
 
   @override
   void initState() {
@@ -61,9 +63,11 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _loadPartnerProfile() async {
-    final profile = await AuthService.getCurrentPartner();
+    final profile = await AuthService.syncCurrentPartnerProfile();
+    await AuditHistoryService.getHistory();
     if (mounted) {
       setState(() {
+        _partnerProfile = profile;
         _partnerName = profile['name']?.isNotEmpty == true ? profile['name']! : 'Partner';
       });
     }
@@ -162,6 +166,9 @@ class _HomeScreenState extends State<HomeScreen> {
           timestamp: DateTime.now(),
           status: res.status.name.toUpperCase(),
           auditedBy: _partnerName,
+          agentCode: _partnerProfile['agentCode'] ?? _partnerProfile['referralCode'] ?? '',
+          agentEmail: _partnerProfile['email'] ?? '',
+          agentPhone: _partnerProfile['phone'] ?? '',
         );
 
         await AuditHistoryService.saveAudit(record);
@@ -183,7 +190,7 @@ class _HomeScreenState extends State<HomeScreen> {
         backgroundColor: AppTheme.darkSurfaceElevated,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(20),
-          side: const BorderSide(color: AppTheme.darkBorderColor),
+          side: BorderSide(color: AppTheme.darkBorderColor),
         ),
         title: Row(
           children: [
@@ -311,7 +318,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ],
       ),
       bottomNavigationBar: Container(
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           color: AppTheme.darkSurfaceColor,
           border: Border(
             top: BorderSide(color: AppTheme.darkBorderColor, width: 1),
@@ -357,73 +364,70 @@ class _HomeScreenState extends State<HomeScreen> {
       backgroundColor: AppTheme.darkBackgroundColor,
       elevation: 0,
       scrolledUnderElevation: 0,
-      titleSpacing: 16,
-      title: Row(
+      titleSpacing: 18,
+      title: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              color: AppTheme.darkSurfaceElevated,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: AppTheme.darkBorderColor, width: 1),
-            ),
-            padding: const EdgeInsets.all(4),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: Image.asset(
-                'assets/images/Logo1.png',
-                fit: BoxFit.contain,
-                errorBuilder: (context, error, stackTrace) => const Icon(
-                  Icons.shield_rounded,
-                  color: AppTheme.primaryColor,
-                  size: 20,
-                ),
-              ),
+          Text(
+            '777 Crypto Auditor',
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+              color: AppTheme.darkTextPrimary,
+              letterSpacing: -0.3,
             ),
           ),
-          const SizedBox(width: 12),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          const SizedBox(height: 2),
+          Row(
             children: [
-              Text(
-                '777 Crypto Auditor',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 17,
-                  fontWeight: FontWeight.bold,
-                  color: AppTheme.darkTextPrimary,
-                  letterSpacing: -0.3,
+              Container(
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(
+                  color: _isSyncing ? AppTheme.warning : AppTheme.primaryColor,
+                  shape: BoxShape.circle,
                 ),
               ),
-              Row(
-                children: [
-                  Container(
-                    width: 6,
-                    height: 6,
-                    decoration: BoxDecoration(
-                      color: _isSyncing ? AppTheme.warning : AppTheme.primaryColor,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    _isSyncing
-                        ? 'Syncing Admin Wallets...'
-                        : '$_partnerName • $activeWallets Admin Wallets',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w600,
-                      color: _isSyncing ? AppTheme.warning : AppTheme.primaryLight,
-                      letterSpacing: 0.2,
-                    ),
-                  ),
-                ],
+              const SizedBox(width: 6),
+              Text(
+                _isSyncing
+                    ? 'Syncing Admin Wallets...'
+                    : '$_partnerName • $activeWallets Admin Wallets',
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w600,
+                  color: _isSyncing ? AppTheme.warning : AppTheme.primaryLight,
+                  letterSpacing: 0.2,
+                ),
               ),
             ],
           ),
         ],
       ),
       actions: [
+        // Theme Toggle Button (Dark / Light Theme)
+        IconButton(
+          icon: Container(
+            padding: const EdgeInsets.all(7),
+            decoration: BoxDecoration(
+              color: AppTheme.darkSurfaceColor,
+              shape: BoxShape.circle,
+              border: Border.all(color: AppTheme.darkBorderColor),
+            ),
+            child: Icon(
+              ThemeController.isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
+              color: ThemeController.isDark ? Colors.amber : AppTheme.primaryColor,
+              size: 17,
+            ),
+          ),
+          onPressed: () {
+            setState(() {
+              ThemeController.toggleTheme();
+            });
+          },
+          tooltip: ThemeController.isDark ? 'Switch to Light Theme' : 'Switch to Dark Theme',
+        ),
         IconButton(
           icon: _isSyncing
               ? const SizedBox(
@@ -745,7 +749,7 @@ class _HomeScreenState extends State<HomeScreen> {
               prefixIcon: const Icon(Icons.search_rounded, color: AppTheme.primaryColor, size: 22),
               suffixIcon: _txHashController.text.isNotEmpty
                   ? IconButton(
-                      icon: const Icon(Icons.clear_rounded, size: 18, color: AppTheme.darkTextSecondary),
+                      icon: Icon(Icons.clear_rounded, size: 18, color: AppTheme.darkTextSecondary),
                       onPressed: () => setState(() => _txHashController.clear()),
                     )
                   : null,
@@ -1010,7 +1014,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.sync_rounded, size: 14, color: AppTheme.darkTextMuted),
+                  Icon(Icons.sync_rounded, size: 14, color: AppTheme.darkTextMuted),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(

@@ -7,8 +7,103 @@ import 'package:share_plus/share_plus.dart';
 import '../core/models/audit_record.dart';
 
 class PdfExportService {
+  static final PdfColor emerald = PdfColor.fromHex('10B981');
+  static final PdfColor darkNavy = PdfColor.fromHex('0F172A');
+  static final PdfColor cardBg = PdfColor.fromHex('F8FAFC');
+  static final PdfColor borderGrey = PdfColor.fromHex('E2E8F0');
+  static final PdfColor textDark = PdfColor.fromHex('1E293B');
+  static final PdfColor textMuted = PdfColor.fromHex('64748B');
+  static final PdfColor dangerRed = PdfColor.fromHex('EF4444');
+  static final PdfColor amberWarning = PdfColor.fromHex('F59E0B');
+
+  /// Build executive Agent Credentials Card for official PDF dossier
+  static pw.Widget _buildAgentCredentialsCard(Map<String, String> agentInfo) {
+    final name = agentInfo['name']?.isNotEmpty == true ? agentInfo['name']! : 'Authorized Agent';
+    final code = agentInfo['agentCode']?.isNotEmpty == true
+        ? agentInfo['agentCode']!
+        : (agentInfo['referralCode']?.isNotEmpty == true ? agentInfo['referralCode']! : 'AGENT-777');
+    final email = agentInfo['email']?.isNotEmpty == true ? agentInfo['email']! : 'support@777gateway.com';
+    final phone = agentInfo['phone']?.isNotEmpty == true ? agentInfo['phone']! : 'Registered Desk Support';
+
+    return pw.Container(
+      padding: const pw.EdgeInsets.all(12),
+      decoration: pw.BoxDecoration(
+        color: cardBg,
+        borderRadius: pw.BorderRadius.circular(8),
+        border: pw.Border.all(color: borderGrey, width: 1),
+      ),
+      child: pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.start,
+        children: [
+          pw.Row(
+            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+            children: [
+              pw.Text(
+                'AUDITING AGENT CREDENTIALS',
+                style: pw.TextStyle(
+                  fontSize: 9,
+                  fontWeight: pw.FontWeight.bold,
+                  color: darkNavy,
+                  letterSpacing: 0.5,
+                ),
+              ),
+              pw.Container(
+                padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: pw.BoxDecoration(
+                  color: emerald.shade(0.12),
+                  borderRadius: pw.BorderRadius.circular(4),
+                ),
+                child: pw.Text(
+                  'VERIFIED 777 AGENT',
+                  style: pw.TextStyle(
+                    fontSize: 7,
+                    fontWeight: pw.FontWeight.bold,
+                    color: emerald,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          pw.SizedBox(height: 8),
+          pw.Row(
+            children: [
+              pw.Expanded(
+                child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Text('Agent Name', style: pw.TextStyle(fontSize: 7.5, color: textMuted)),
+                    pw.Text(name, style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: textDark)),
+                    pw.SizedBox(height: 4),
+                    pw.Text('Official Email', style: pw.TextStyle(fontSize: 7.5, color: textMuted)),
+                    pw.Text(email, style: pw.TextStyle(fontSize: 8.5, color: textDark)),
+                  ],
+                ),
+              ),
+              pw.SizedBox(width: 12),
+              pw.Expanded(
+                child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Text('Agent Code', style: pw.TextStyle(fontSize: 7.5, color: textMuted)),
+                    pw.Text(code, style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: emerald)),
+                    pw.SizedBox(height: 4),
+                    pw.Text('Contact / Phone', style: pw.TextStyle(fontSize: 7.5, color: textMuted)),
+                    pw.Text(phone, style: pw.TextStyle(fontSize: 8.5, color: textDark)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   /// Generate and share a single transaction audit certificate PDF
-  static Future<bool> exportSingleAuditPdf(AuditRecord record) async {
+  static Future<bool> exportSingleAuditPdf(
+    AuditRecord record, {
+    Map<String, String>? agentInfo,
+  }) async {
     try {
       final doc = pw.Document();
       final dateStr = DateFormat('dd MMM yyyy, hh:mm:ss a').format(record.timestamp);
@@ -16,9 +111,12 @@ class PdfExportService {
       final isGenuine = record.isOriginal;
       final isOurWallet = record.receivedInAdminWallet;
 
-      final primaryColor = PdfColor.fromHex('10B981'); // Emerald
-      final errorColor = PdfColor.fromHex('EF4444'); // Crimson
-      final darkBg = PdfColor.fromHex('0F172A'); // Slate dark
+      final info = agentInfo ?? {
+        'name': record.auditedBy,
+        'agentCode': record.agentCode ?? 'AGENT-777',
+        'email': record.agentEmail ?? '',
+        'phone': record.agentPhone ?? '',
+      };
 
       doc.addPage(
         pw.Page(
@@ -28,12 +126,12 @@ class PdfExportService {
             return pw.Column(
               crossAxisAlignment: pw.CrossAxisAlignment.start,
               children: [
-                // Header
+                // Top Header
                 pw.Container(
                   padding: const pw.EdgeInsets.all(16),
                   decoration: pw.BoxDecoration(
-                    color: darkBg,
-                    borderRadius: pw.BorderRadius.circular(12),
+                    color: darkNavy,
+                    borderRadius: pw.BorderRadius.circular(10),
                   ),
                   child: pw.Row(
                     mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
@@ -44,17 +142,19 @@ class PdfExportService {
                           pw.Text(
                             '777 CRYPTO AUDITOR',
                             style: pw.TextStyle(
-                              color: primaryColor,
-                              fontSize: 20,
+                              color: emerald,
+                              fontSize: 18,
                               fontWeight: pw.FontWeight.bold,
+                              letterSpacing: 0.5,
                             ),
                           ),
-                          pw.SizedBox(height: 4),
+                          pw.SizedBox(height: 3),
                           pw.Text(
                             'OFFICIAL ON-CHAIN AUDIT CERTIFICATE',
                             style: const pw.TextStyle(
                               color: PdfColors.white,
-                              fontSize: 11,
+                              fontSize: 10,
+                              letterSpacing: 0.5,
                             ),
                           ),
                         ],
@@ -66,15 +166,16 @@ class PdfExportService {
                             'Network: ${record.networkName}',
                             style: const pw.TextStyle(
                               color: PdfColors.white,
-                              fontSize: 11,
+                              fontSize: 10,
+                              fontWeight: pw.FontWeight.bold,
                             ),
                           ),
                           pw.SizedBox(height: 2),
                           pw.Text(
-                            'Date: $dateStr',
+                            dateStr,
                             style: pw.TextStyle(
                               color: PdfColors.grey400,
-                              fontSize: 9,
+                              fontSize: 8.5,
                             ),
                           ),
                         ],
@@ -82,105 +183,137 @@ class PdfExportService {
                     ],
                   ),
                 ),
-                pw.SizedBox(height: 16),
+                pw.SizedBox(height: 12),
 
-                // Notice 1: Token Authenticity
+                // Auditing Agent Credentials Card
+                _buildAgentCredentialsCard(info),
+                pw.SizedBox(height: 12),
+
+                // Token Authenticity Status Box
                 pw.Container(
                   width: double.infinity,
-                  padding: const pw.EdgeInsets.all(14),
+                  padding: const pw.EdgeInsets.all(12),
                   decoration: pw.BoxDecoration(
-                    color: isGenuine ? primaryColor.shade(0.1) : errorColor.shade(0.1),
-                    borderRadius: pw.BorderRadius.circular(10),
+                    color: isGenuine ? emerald.shade(0.08) : dangerRed.shade(0.08),
+                    borderRadius: pw.BorderRadius.circular(8),
                     border: pw.Border.all(
-                      color: isGenuine ? primaryColor : errorColor,
-                      width: 1.5,
+                      color: isGenuine ? emerald : dangerRed,
+                      width: 1.2,
                     ),
                   ),
                   child: pw.Column(
                     crossAxisAlignment: pw.CrossAxisAlignment.start,
                     children: [
-                      pw.Text(
-                        isGenuine
-                            ? 'TOKEN STATUS: ORIGINAL USDT (100% GENUINE) [VERIFIED]'
-                            : 'TOKEN STATUS: CRITICAL FRAUD: FAKE / FLASH USDT [REJECTED]',
-                        style: pw.TextStyle(
-                          color: isGenuine ? primaryColor : errorColor,
-                          fontSize: 13,
-                          fontWeight: pw.FontWeight.bold,
-                        ),
+                      pw.Row(
+                        children: [
+                          pw.Container(
+                            width: 7,
+                            height: 7,
+                            decoration: pw.BoxDecoration(
+                              shape: pw.BoxShape.circle,
+                              color: isGenuine ? emerald : dangerRed,
+                            ),
+                          ),
+                          pw.SizedBox(width: 6),
+                          pw.Text(
+                            isGenuine
+                                ? 'GENUINE ON-CHAIN TOKEN VERIFIED'
+                                : 'SECURITY ALERT: COUNTERFEIT / FLASH TOKEN DETECTED',
+                            style: pw.TextStyle(
+                              color: isGenuine ? emerald : dangerRed,
+                              fontWeight: pw.FontWeight.bold,
+                              fontSize: 10,
+                            ),
+                          ),
+                        ],
                       ),
                       pw.SizedBox(height: 4),
                       pw.Text(
                         isGenuine
-                            ? 'Smart contract matches official Tether Treasury contract on ${record.networkName}. Real asset verified.'
-                            : 'Smart contract does NOT match official Tether contract. Counterfeit/unbacked clone token.',
-                        style: const pw.TextStyle(fontSize: 10, color: PdfColors.black),
+                          ? 'Token matches the verified official Tether (USDT) contract address on ${record.networkName}. No spoofing or flash injection detected.'
+                          : 'CRITICAL: Contract address does not match official Tether smart contract. Transaction is a fraudulent simulation or counterfeit token.',
+                        style: const pw.TextStyle(fontSize: 8.5, color: PdfColors.black),
                       ),
                     ],
                   ),
                 ),
-                pw.SizedBox(height: 12),
+                pw.SizedBox(height: 10),
 
-                // Notice 2: Wallet Match
+                // Wallet Destination Status Box
                 pw.Container(
                   width: double.infinity,
-                  padding: const pw.EdgeInsets.all(14),
+                  padding: const pw.EdgeInsets.all(12),
                   decoration: pw.BoxDecoration(
-                    color: isOurWallet ? primaryColor.shade(0.1) : PdfColors.amber.shade(0.1),
-                    borderRadius: pw.BorderRadius.circular(10),
+                    color: isOurWallet ? emerald.shade(0.08) : amberWarning.shade(0.08),
+                    borderRadius: pw.BorderRadius.circular(8),
                     border: pw.Border.all(
-                      color: isOurWallet ? primaryColor : PdfColors.amber700,
-                      width: 1.5,
+                      color: isOurWallet ? emerald : amberWarning,
+                      width: 1.2,
                     ),
                   ),
                   child: pw.Column(
                     crossAxisAlignment: pw.CrossAxisAlignment.start,
                     children: [
-                      pw.Text(
-                        isOurWallet
-                            ? 'WALLET DESTINATION: RECEIVED IN REGISTERED ADMIN WALLET [CONFIRMED]'
-                            : 'WALLET DESTINATION: NOT RECEIVED IN REGISTERED ADMIN WALLET [EXTERNAL]',
-                        style: pw.TextStyle(
-                          color: isOurWallet ? primaryColor : PdfColors.amber800,
-                          fontSize: 13,
-                          fontWeight: pw.FontWeight.bold,
-                        ),
+                      pw.Row(
+                        children: [
+                          pw.Container(
+                            width: 7,
+                            height: 7,
+                            decoration: pw.BoxDecoration(
+                              shape: pw.BoxShape.circle,
+                              color: isOurWallet ? emerald : amberWarning,
+                            ),
+                          ),
+                          pw.SizedBox(width: 6),
+                          pw.Text(
+                            isOurWallet
+                                ? 'RECIPIENT CONFIRMED: OFFICIAL ADMIN DEPOSIT WALLET'
+                                : 'WALLET DESTINATION: EXTERNAL ADDRESS',
+                            style: pw.TextStyle(
+                              color: isOurWallet ? emerald : amberWarning,
+                              fontWeight: pw.FontWeight.bold,
+                              fontSize: 10,
+                            ),
+                          ),
+                        ],
                       ),
                       pw.SizedBox(height: 4),
                       pw.Text(
                         isOurWallet
                             ? 'Recipient address precisely matches the active Admin Deposit Wallet configured for ${record.networkName}.'
                             : 'Recipient address belongs to an external third-party wallet, not your registered admin deposit wallet.',
-                        style: const pw.TextStyle(fontSize: 10, color: PdfColors.black),
+                        style: const pw.TextStyle(fontSize: 8.5, color: PdfColors.black),
                       ),
                     ],
                   ),
                 ),
-                pw.SizedBox(height: 18),
+                pw.SizedBox(height: 14),
 
                 // Table of Audit Parameters
                 pw.Text(
-                  'BLOCKCHAIN AUDIT SPECIFICATION',
+                  'BLOCKCHAIN AUDIT SPECIFICATIONS',
                   style: pw.TextStyle(
-                    fontSize: 12,
+                    fontSize: 10,
                     fontWeight: pw.FontWeight.bold,
-                    color: darkBg,
+                    color: darkNavy,
+                    letterSpacing: 0.5,
                   ),
                 ),
-                pw.SizedBox(height: 8),
+                pw.SizedBox(height: 6),
 
                 pw.Table(
-                  border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.8),
+                  border: pw.TableBorder.all(color: borderGrey, width: 0.8),
                   children: [
                     _buildTableRow('Amount Transferred', '${record.amount} ${record.currency}', isHighlight: true),
-                    _buildTableRow('Transaction Hash', record.txHash),
+                    _buildTableRow('Transaction Hash (TxID)', record.txHash),
                     _buildTableRow('Sender (From)', record.senderAddress),
                     _buildTableRow('Recipient (To)', record.recipientAddress, badge: isOurWallet ? 'ADMIN WALLET' : 'EXTERNAL'),
-                    _buildTableRow('Admin Wallet Config', record.adminWalletConfig.isEmpty ? 'N/A' : record.adminWalletConfig),
-                    _buildTableRow('Official Contract Verified', record.tokenContract.isEmpty ? 'N/A' : record.tokenContract),
+                    _buildTableRow('Admin Deposit Config', record.adminWalletConfig.isEmpty ? 'N/A' : record.adminWalletConfig),
+                    _buildTableRow('Token Contract', record.tokenContract.isEmpty ? 'Native' : record.tokenContract),
                     _buildTableRow('Block Height', record.blockHeight.isEmpty ? 'Confirmed' : record.blockHeight),
                     _buildTableRow('Network Fee', record.networkFee.isEmpty ? 'Standard' : record.networkFee),
-                    _buildTableRow('Audited By (Partner)', record.auditedBy),
+                    _buildTableRow('Auditing Agent', '${info['name']} (${info['agentCode']})'),
+                    _buildTableRow('Agent Contact', '${info['phone']} • ${info['email']}'),
                     _buildTableRow('On-Chain Status', record.status),
                   ],
                 ),
@@ -188,17 +321,17 @@ class PdfExportService {
                 pw.Spacer(),
 
                 // Security Footer
-                pw.Divider(color: PdfColors.grey400),
+                pw.Divider(color: borderGrey, thickness: 0.8),
                 pw.Row(
                   mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                   children: [
                     pw.Text(
                       '777 Gateway India • Multi-Chain Security Protocol',
-                      style: pw.TextStyle(color: PdfColors.grey600, fontSize: 9),
+                      style: pw.TextStyle(color: textMuted, fontSize: 8),
                     ),
                     pw.Text(
-                      'Cryptographic Verification • Official Document',
-                      style: pw.TextStyle(color: PdfColors.grey600, fontSize: 9),
+                      'Cryptographic Verification • Tamper-Evident Report',
+                      style: pw.TextStyle(color: textMuted, fontSize: 8),
                     ),
                   ],
                 ),
@@ -230,7 +363,7 @@ class PdfExportService {
   /// Generate and share full audit ledger statement PDF
   static Future<bool> exportLedgerPdf({
     required List<AuditRecord> records,
-    required String partnerName,
+    required Map<String, String> agentInfo,
   }) async {
     try {
       final doc = pw.Document();
@@ -240,8 +373,12 @@ class PdfExportService {
       final fraudCount = records.where((r) => !r.isOriginal).length;
       final matchedCount = records.where((r) => r.receivedInAdminWallet).length;
 
-      final primaryColor = PdfColor.fromHex('10B981');
-      final darkBg = PdfColor.fromHex('0F172A');
+      final name = agentInfo['name']?.isNotEmpty == true ? agentInfo['name']! : 'Authorized Agent';
+      final code = agentInfo['agentCode']?.isNotEmpty == true
+          ? agentInfo['agentCode']!
+          : (agentInfo['referralCode']?.isNotEmpty == true ? agentInfo['referralCode']! : 'AGENT-777');
+      final email = agentInfo['email']?.isNotEmpty == true ? agentInfo['email']! : 'support@777gateway.com';
+      final phone = agentInfo['phone']?.isNotEmpty == true ? agentInfo['phone']! : 'Registered Desk Support';
 
       doc.addPage(
         pw.MultiPage(
@@ -250,9 +387,9 @@ class PdfExportService {
           header: (pw.Context context) {
             return pw.Container(
               margin: const pw.EdgeInsets.only(bottom: 12),
-              padding: const pw.EdgeInsets.all(12),
+              padding: const pw.EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: pw.BoxDecoration(
-                color: darkBg,
+                color: darkNavy,
                 borderRadius: pw.BorderRadius.circular(8),
               ),
               child: pw.Row(
@@ -262,16 +399,18 @@ class PdfExportService {
                     crossAxisAlignment: pw.CrossAxisAlignment.start,
                     children: [
                       pw.Text(
-                        '777 CRYPTO AUDITOR — AUDIT LEDGER',
+                        '777 CRYPTO AUDITOR — AUDIT LEDGER STATEMENT',
                         style: pw.TextStyle(
-                          color: primaryColor,
-                          fontSize: 14,
+                          color: emerald,
+                          fontSize: 12,
                           fontWeight: pw.FontWeight.bold,
+                          letterSpacing: 0.5,
                         ),
                       ),
+                      pw.SizedBox(height: 2),
                       pw.Text(
-                        'Partner: $partnerName | Exported: $nowStr',
-                        style: const pw.TextStyle(color: PdfColors.white, fontSize: 8),
+                        'Agent: $name ($code) | Phone: $phone | Email: $email',
+                        style: const pw.TextStyle(color: PdfColors.white, fontSize: 7.5),
                       ),
                     ],
                   ),
@@ -285,13 +424,17 @@ class PdfExportService {
           },
           build: (pw.Context context) {
             return [
+              // Agent Credentials Box
+              _buildAgentCredentialsCard(agentInfo),
+              pw.SizedBox(height: 10),
+
               // Summary Statistics
               pw.Container(
-                padding: const pw.EdgeInsets.all(10),
+                padding: const pw.EdgeInsets.symmetric(vertical: 8, horizontal: 12),
                 decoration: pw.BoxDecoration(
-                  color: PdfColors.grey100,
+                  color: cardBg,
                   borderRadius: pw.BorderRadius.circular(8),
-                  border: pw.Border.all(color: PdfColors.grey300),
+                  border: pw.Border.all(color: borderGrey),
                 ),
                 child: pw.Row(
                   mainAxisAlignment: pw.MainAxisAlignment.spaceAround,
@@ -299,15 +442,15 @@ class PdfExportService {
                     _buildStatCol('Total Audited', '${records.length}'),
                     _buildStatCol('Genuine Audits', '$genuineCount', color: PdfColors.green700),
                     _buildStatCol('Fraud / Flash Alerts', '$fraudCount', color: PdfColors.red700),
-                    _buildStatCol('Wallet Matched', '$matchedCount', color: PdfColors.blue700),
+                    _buildStatCol('Admin Wallet Matched', '$matchedCount', color: PdfColors.blue700),
                   ],
                 ),
               ),
-              pw.SizedBox(height: 14),
+              pw.SizedBox(height: 12),
 
               // Ledger Table
               pw.Table(
-                border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.6),
+                border: pw.TableBorder.all(color: borderGrey, width: 0.6),
                 columnWidths: {
                   0: const pw.FlexColumnWidth(2.2), // Date & Network
                   1: const pw.FlexColumnWidth(3.0), // Tx Hash
@@ -345,7 +488,7 @@ class PdfExportService {
                           isBold: true,
                         ),
                         _buildCell(
-                          r.receivedInAdminWallet ? 'YOUR WALLET' : 'EXTERNAL',
+                          r.receivedInAdminWallet ? 'ADMIN WALLET' : 'EXTERNAL',
                           color: r.receivedInAdminWallet ? PdfColors.green700 : PdfColors.amber800,
                           isBold: true,
                         ),
@@ -367,7 +510,7 @@ class PdfExportService {
       await SharePlus.instance.share(
         ShareParams(
           files: [xFile],
-          text: '777 Crypto Auditor — Complete Audit Ledger Statement ($nowStr)',
+          text: '777 Crypto Auditor — Complete Audit Ledger Statement for $name ($code) ($nowStr)',
         ),
       );
       return true;
@@ -380,42 +523,42 @@ class PdfExportService {
     return pw.TableRow(
       children: [
         pw.Container(
-          padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          color: PdfColors.grey100,
+          padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+          color: cardBg,
           child: pw.Text(
             title,
             style: pw.TextStyle(
-              fontSize: 9,
+              fontSize: 8.5,
               fontWeight: pw.FontWeight.bold,
-              color: PdfColors.grey800,
+              color: textMuted,
             ),
           ),
         ),
         pw.Container(
-          padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 5),
           child: pw.Row(
             children: [
               pw.Expanded(
                 child: pw.Text(
                   value,
                   style: pw.TextStyle(
-                    fontSize: 9,
+                    fontSize: 8.5,
                     fontWeight: isHighlight ? pw.FontWeight.bold : pw.FontWeight.normal,
-                    color: isHighlight ? PdfColors.green800 : PdfColors.black,
+                    color: isHighlight ? PdfColors.green800 : textDark,
                   ),
                 ),
               ),
               if (badge != null)
                 pw.Container(
-                  padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
                   decoration: pw.BoxDecoration(
                     color: badge == 'ADMIN WALLET' ? PdfColors.green100 : PdfColors.amber100,
-                    borderRadius: pw.BorderRadius.circular(4),
+                    borderRadius: pw.BorderRadius.circular(3),
                   ),
                   child: pw.Text(
                     badge,
                     style: pw.TextStyle(
-                      fontSize: 7,
+                      fontSize: 6.5,
                       fontWeight: pw.FontWeight.bold,
                       color: badge == 'ADMIN WALLET' ? PdfColors.green900 : PdfColors.amber900,
                     ),
@@ -433,12 +576,12 @@ class PdfExportService {
       children: [
         pw.Text(
           value,
-          style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold, color: color),
+          style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold, color: color),
         ),
         pw.SizedBox(height: 2),
         pw.Text(
           label,
-          style: pw.TextStyle(fontSize: 8, color: PdfColors.grey700),
+          style: pw.TextStyle(fontSize: 7.5, color: textMuted),
         ),
       ],
     );
@@ -449,7 +592,7 @@ class PdfExportService {
       padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 5),
       child: pw.Text(
         text,
-        style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold, color: PdfColors.grey900),
+        style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold, color: textDark),
       ),
     );
   }
@@ -460,9 +603,9 @@ class PdfExportService {
       child: pw.Text(
         text,
         style: pw.TextStyle(
-          fontSize: 8,
+          fontSize: 7.5,
           fontWeight: isBold ? pw.FontWeight.bold : pw.FontWeight.normal,
-          color: color ?? PdfColors.black,
+          color: color ?? textDark,
         ),
       ),
     );

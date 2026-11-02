@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../core/theme/app_theme.dart';
+import '../core/theme/theme_controller.dart';
 import '../services/auth_service.dart';
 import 'home_screen.dart';
 
@@ -89,39 +90,66 @@ class _LoginScreenState extends State<LoginScreen> {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                // Shield Logo Emblem (Logo1.png) - Enlarged with subtle emerald glow
+                Align(
+                  alignment: Alignment.topRight,
+                  child: IconButton(
+                    icon: Container(
+                      padding: const EdgeInsets.all(7),
+                      decoration: BoxDecoration(
+                        color: AppTheme.darkSurfaceColor,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: AppTheme.darkBorderColor),
+                      ),
+                      child: Icon(
+                        ThemeController.isDark
+                            ? Icons.light_mode_rounded
+                            : Icons.dark_mode_rounded,
+                        color: ThemeController.isDark
+                            ? Colors.amber
+                            : AppTheme.primaryColor,
+                        size: 18,
+                      ),
+                    ),
+                    onPressed: () {
+                      setState(() {
+                        ThemeController.toggleTheme();
+                      });
+                    },
+                    tooltip: ThemeController.isDark
+                        ? 'Switch to Light Theme'
+                        : 'Switch to Dark Theme',
+                  ),
+                ),
+                const SizedBox(height: 10),
+
+                // Shield Logo Emblem with sleek Green Outline (not wide)
                 Container(
-                  width: 112,
-                  height: 112,
+                  width: 92,
+                  height: 92,
+                  padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    color: AppTheme.darkSurfaceElevated,
-                    borderRadius: BorderRadius.circular(28),
+                    color: AppTheme.darkSurfaceColor,
+                    borderRadius: BorderRadius.circular(22),
                     border: Border.all(
-                      color: AppTheme.primaryColor.withValues(alpha: 0.25),
+                      color: AppTheme.primaryColor,
                       width: 1.5,
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: AppTheme.primaryColor.withValues(alpha: 0.2),
-                        blurRadius: 28,
-                        offset: const Offset(0, 10),
-                      ),
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.5),
+                        color: AppTheme.primaryColor.withValues(alpha: 0.22),
                         blurRadius: 18,
-                        offset: const Offset(0, 8),
+                        spreadRadius: 1,
                       ),
                     ],
                   ),
-                  padding: const EdgeInsets.all(16),
                   child: ClipRRect(
-                    borderRadius: BorderRadius.circular(20),
+                    borderRadius: BorderRadius.circular(16),
                     child: Image.asset(
                       'assets/images/Logo1.png',
                       fit: BoxFit.contain,
                       errorBuilder: (context, error, stackTrace) => const Icon(
                         Icons.shield_rounded,
-                        size: 54,
+                        size: 52,
                         color: AppTheme.primaryColor,
                       ),
                     ),

@@ -19,7 +19,7 @@ class _AuditHistoryScreenState extends State<AuditHistoryScreen> {
   final _searchController = TextEditingController();
   List<AuditRecord> _records = [];
   bool _isLoading = false;
-  String _partnerName = 'Partner';
+  Map<String, String> _partnerProfile = {};
 
   @override
   void initState() {
@@ -38,10 +38,10 @@ class _AuditHistoryScreenState extends State<AuditHistoryScreen> {
   }
 
   void _loadPartner() async {
-    final profile = await AuthService.getCurrentPartner();
+    final profile = await AuthService.syncCurrentPartnerProfile();
     if (mounted) {
       setState(() {
-        _partnerName = profile['name']?.isNotEmpty == true ? profile['name']! : 'Partner';
+        _partnerProfile = profile;
       });
     }
   }
@@ -93,7 +93,7 @@ class _AuditHistoryScreenState extends State<AuditHistoryScreen> {
     setState(() => _isLoading = true);
     final ok = await PdfExportService.exportLedgerPdf(
       records: _records,
-      partnerName: _partnerName,
+      agentInfo: _partnerProfile,
     );
     if (mounted) {
       setState(() => _isLoading = false);
@@ -112,7 +112,10 @@ class _AuditHistoryScreenState extends State<AuditHistoryScreen> {
   }
 
   void _exportSinglePdf(AuditRecord record) async {
-    final ok = await PdfExportService.exportSingleAuditPdf(record);
+    final ok = await PdfExportService.exportSingleAuditPdf(
+      record,
+      agentInfo: _partnerProfile,
+    );
     if (!ok && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -132,8 +135,8 @@ class _AuditHistoryScreenState extends State<AuditHistoryScreen> {
       context: context,
       isScrollControlled: true,
       backgroundColor: AppTheme.darkSurfaceElevated,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
         side: BorderSide(color: AppTheme.darkBorderColor),
       ),
       builder: (ctx) {
@@ -173,18 +176,28 @@ class _AuditHistoryScreenState extends State<AuditHistoryScreen> {
                       ),
                     ),
                     IconButton(
-                      icon: const Icon(Icons.close_rounded, color: AppTheme.darkTextSecondary),
+                      icon: Icon(Icons.close_rounded, color: AppTheme.darkTextSecondary),
                       onPressed: () => Navigator.pop(ctx),
                     ),
                   ],
                 ),
                 Text(
-                  'Audited on $dateStr by ${record.auditedBy}',
+                  'Audited on $dateStr by ${record.auditedBy}${record.agentCode != null && record.agentCode!.isNotEmpty ? " (${record.agentCode})" : ""}',
                   style: GoogleFonts.plusJakartaSans(
                     fontSize: 12,
                     color: AppTheme.darkTextSecondary,
                   ),
                 ),
+                if (record.agentEmail != null && record.agentEmail!.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    'Agent Email: ${record.agentEmail}${record.agentPhone != null && record.agentPhone!.isNotEmpty ? " • Phone: ${record.agentPhone}" : ""}',
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 11,
+                      color: AppTheme.darkTextSecondary.withValues(alpha: 0.8),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 16),
 
                 // Status Badges
@@ -336,7 +349,7 @@ class _AuditHistoryScreenState extends State<AuditHistoryScreen> {
           ),
           if (canCopy && value.isNotEmpty)
             IconButton(
-              icon: const Icon(Icons.copy_rounded, size: 16, color: AppTheme.darkTextSecondary),
+              icon: Icon(Icons.copy_rounded, size: 16, color: AppTheme.darkTextSecondary),
               onPressed: () {
                 Clipboard.setData(ClipboardData(text: value));
                 ScaffoldMessenger.of(context).showSnackBar(
@@ -752,8 +765,8 @@ class _AuditHistoryScreenState extends State<AuditHistoryScreen> {
                         ),
                       );
                     },
-                    child: const Padding(
-                      padding: EdgeInsets.all(4.0),
+                    child: Padding(
+                      padding: const EdgeInsets.all(4.0),
                       child: Icon(Icons.copy_rounded, size: 14, color: AppTheme.darkTextMuted),
                     ),
                   ),

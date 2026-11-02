@@ -18,6 +18,9 @@ class AuditRecord {
   final DateTime timestamp;
   final String status;
   final String auditedBy;
+  final String? agentCode;
+  final String? agentEmail;
+  final String? agentPhone;
 
   AuditRecord({
     required this.id,
@@ -37,6 +40,9 @@ class AuditRecord {
     required this.timestamp,
     required this.status,
     required this.auditedBy,
+    this.agentCode,
+    this.agentEmail,
+    this.agentPhone,
   });
 
   Map<String, dynamic> toMap() {
@@ -58,6 +64,9 @@ class AuditRecord {
       'timestamp': timestamp.toIso8601String(),
       'status': status,
       'auditedBy': auditedBy,
+      'agentCode': agentCode,
+      'agentEmail': agentEmail,
+      'agentPhone': agentPhone,
     };
   }
 
@@ -80,6 +89,9 @@ class AuditRecord {
       timestamp: DateTime.tryParse(map['timestamp']?.toString() ?? '') ?? DateTime.now(),
       status: map['status']?.toString() ?? 'CONFIRMED',
       auditedBy: map['auditedBy']?.toString() ?? 'Partner',
+      agentCode: map['agentCode']?.toString(),
+      agentEmail: map['agentEmail']?.toString(),
+      agentPhone: map['agentPhone']?.toString(),
     );
   }
 
