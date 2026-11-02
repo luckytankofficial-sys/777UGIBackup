@@ -642,41 +642,65 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
                             ],
                           ),
                           const SizedBox(height: 10),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.05),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: Colors.white.withValues(alpha: 0.12),
-                                width: 1,
-                              ),
+                          TextField(
+                            controller: amountController,
+                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            textAlignVertical: TextAlignVertical.center,
+                            style: const TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.white,
+                              letterSpacing: 0.5,
+                              height: 1.25,
                             ),
-                            child: TextField(
-                              controller: amountController,
-                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-                              decoration: const InputDecoration(
-                                suffixText: 'USDT',
-                                suffixStyle: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 16,
-                                  color: Color(0xFF00E676),
+                            decoration: InputDecoration(
+                              isDense: false,
+                              filled: true,
+                              fillColor: Colors.white.withValues(alpha: 0.05),
+                              hintText: 'Enter USDT',
+                              hintStyle: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.3),
+                                fontSize: 18,
+                                fontWeight: FontWeight.w500,
+                              ),
+                              suffixText: 'USDT',
+                              suffixStyle: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 16,
+                                color: Color(0xFF00E676),
+                                height: 1.25,
+                              ),
+                              contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(14),
+                                borderSide: BorderSide(
+                                  color: Colors.white.withValues(alpha: 0.12),
+                                  width: 1,
                                 ),
-                                filled: false,
-                                border: InputBorder.none,
-                                hintText: 'Enter USDT',
-                                contentPadding: EdgeInsets.symmetric(horizontal: 2, vertical: 8),
                               ),
-                              onChanged: (val) {
-                                setModalState(() {
-                                  // If Hawala was selected and new amount falls below minimum, reset to BANK
-                                  if (selectedMode == 'HAWALA' && !isHawalaEligible) {
-                                    selectedMode = 'BANK';
-                                  }
-                                });
-                              },
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(14),
+                                borderSide: BorderSide(
+                                  color: Colors.white.withValues(alpha: 0.12),
+                                  width: 1,
+                                ),
+                              ),
+                              focusedBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(14),
+                                borderSide: const BorderSide(
+                                  color: Color(0xFF00E676),
+                                  width: 1.8,
+                                ),
+                              ),
                             ),
+                            onChanged: (val) {
+                              setModalState(() {
+                                // If Hawala was selected and new amount falls below minimum, reset to BANK
+                                if (selectedMode == 'HAWALA' && !isHawalaEligible) {
+                                  selectedMode = 'BANK';
+                                }
+                              });
+                            },
                           ),
                           const Divider(height: 16),
                           Row(
@@ -885,6 +909,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
       child: InkWell(
         onTap: () {
           controller.text = amount;
+          controller.selection = TextSelection.fromPosition(
+            TextPosition(offset: controller.text.length),
+          );
           setModalState(() {});
         },
         borderRadius: BorderRadius.circular(10),
