@@ -83,6 +83,29 @@ app.get(['/download/partner-app.apk', '/download/partner-app'], (req, res) => {
   res.status(404).json({ error: 'Partner APK is currently being generated. Please retry in a few moments.' });
 });
 
+// Direct 777 Messenger APK Download Endpoint
+app.get(['/download/messenger-app.apk', '/download/messenger-app'], (req, res) => {
+  const candidatePaths = [
+    path.join(__dirname, 'public', '777_Messenger_App.apk'),
+    path.join(__dirname, '..', '..', '777 Messanger', 'messenger_mobile', 'build', 'app', 'outputs', 'flutter-apk', 'app-release.apk'),
+  ];
+  for (const p of candidatePaths) {
+    if (fs.existsSync(p)) {
+      return res.download(p, '777_Messenger_App.apk');
+    }
+  }
+  res.status(404).json({ error: 'Messenger APK is currently being generated. Please retry in a few moments.' });
+});
+
+// Zero-Login Web Call Room Gateway for Customers & Merchants
+app.get(['/room/:roomId', '/call/:roomId'], (req, res) => {
+  const callHtmlPath = path.join(__dirname, 'public', 'call', 'index.html');
+  if (fs.existsSync(callHtmlPath)) {
+    return res.sendFile(callHtmlPath);
+  }
+  res.status(404).send('Meeting room gateway not found.');
+});
+
 const tunnel = require('./tunnel');
 
 // Root & Health Check Endpoints
@@ -1396,6 +1419,10 @@ app.post(['/api/admin/system/purge-sample-data', '/api/admin/clean-test-data', '
     res.status(500).json({ success: false, error: err.message });
   }
 });
+
+// 777 Messenger Engine (Realtime Messaging & WebRTC Signaling)
+const { initMessenger } = require('./messenger');
+initMessenger(app, io, db);
 
 const PORT = process.env.PORT || 5001;
 

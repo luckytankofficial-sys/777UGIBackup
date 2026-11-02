@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>777 Secure Call • Zero-Login Browser Gateway</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      background: #020617;
+      color: #F8FAFC;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow-x: hidden;
+    }
+
+    /* Top Nav */
+    header {
+      padding: 16px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      background: rgba(15, 23, 42, 0.7);
+      backdrop-filter: blur(12px);
+      z-index: 50;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-logo {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      background: rgba(16, 185, 129, 0.15);
+      border: 1px solid rgba(16, 185, 129, 0.4);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #10B981;
+      font-weight: 800;
+      font-size: 16px;
+    }
+
+    .brand-title {
+      font-size: 17px;
+      font-weight: 800;
+      letter-spacing: 0.5px;
+      color: #10B981;
+    }
+
+    .brand-badge {
+      font-size: 11px;
+      background: rgba(99, 102, 241, 0.15);
+      color: #818CF8;
+      padding: 4px 10px;
+      border-radius: 20px;
+      border: 1px solid rgba(99, 102, 241, 0.3);
+      font-weight: 600;
+    }
+
+    /* Container */
+    main {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      position: relative;
+    }
+
+    /* Pre-Call Joining Card */
+    .join-card {
+      width: 100%;
+      max-width: 440px;
+      background: #0F172A;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 24px;
+      padding: 32px 24px;
+      text-align: center;
+      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
+    }
+
+    .host-avatar {
+      width: 72px;
+      height: 72px;
+      margin: 0 auto 16px;
+      background: rgba(16, 185, 129, 0.15);
+      border: 2px solid #10B981;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 28px;
+      color: #10B981;
+      font-weight: 700;
+    }
+
+    .host-name {
+      font-size: 20px;
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+
+    .host-tag {
+      display: inline-block;
+      font-size: 12px;
+      color: #10B981;
+      background: rgba(16, 185, 129, 0.1);
+      padding: 4px 12px;
+      border-radius: 12px;
+      font-weight: 600;
+      margin-bottom: 20px;
+    }
+
+    .feature-pill {
+      background: rgba(245, 158, 11, 0.1);
+      border: 1px solid rgba(245, 158, 11, 0.3);
+      color: #FBBF24;
+      padding: 10px 14px;
+      border-radius: 12px;
+      font-size: 12px;
+      font-weight: 600;
+      margin-bottom: 24px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    .input-group {
+      text-align: left;
+      margin-bottom: 20px;
+    }
+
+    .input-group label {
+      display: block;
+      font-size: 13px;
+      font-weight: 600;
+      color: #94A3B8;
+      margin-bottom: 8px;
+    }
+
+    .input-group input {
+      width: 100%;
+      padding: 14px 16px;
+      background: #1E293B;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 12px;
+      color: #F8FAFC;
+      font-size: 15px;
+      outline: none;
+      transition: all 0.2s;
+    }
+
+    .input-group input:focus {
+      border-color: #10B981;
+      box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.2);
+    }
+
+    .btn-join {
+      width: 100%;
+      padding: 16px;
+      background: #10B981;
+      color: white;
+      border: none;
+      border-radius: 14px;
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      transition: all 0.2s;
+    }
+
+    .btn-join:hover {
+      background: #059669;
+    }
+
+    .btn-join:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    /* Active Call Room View */
+    .call-container {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: #000;
+      z-index: 100;
+      flex-direction: column;
+    }
+
+    .video-viewport {
+      flex: 1;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #020617;
+      overflow: hidden;
+    }
+
+    video.remote-video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    video.local-video {
+      position: absolute;
+      top: 20px;
+      right: 20px;
+      width: 120px;
+      height: 170px;
+      object-fit: cover;
+      border-radius: 14px;
+      border: 2px solid #10B981;
+      background: #0F172A;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
+      transform: scaleX(-1);
+      z-index: 10;
+    }
+
+    .call-meta-bar {
+      position: absolute;
+      top: 20px;
+      left: 20px;
+      background: rgba(15, 23, 42, 0.8);
+      backdrop-filter: blur(8px);
+      padding: 8px 16px;
+      border-radius: 20px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      z-index: 10;
+    }
+
+    .pulse-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #10B981;
+      animation: pulse 1.5s infinite;
+    }
+
+    @keyframes pulse {
+      0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); }
+      70% { transform: scale(1); box-shadow: 0 0 0 8px rgba(16, 185, 129, 0); }
+      100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+    }
+
+    /* Floating In-Call Controls */
+    .controls-bar {
+      position: absolute;
+      bottom: 30px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(15, 23, 42, 0.85);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 40px;
+      padding: 12px 20px;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      z-index: 20;
+    }
+
+    .ctrl-btn {
+      width: 50px;
+      height: 50px;
+      border-radius: 50%;
+      border: none;
+      background: #1E293B;
+      color: #F8FAFC;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      font-size: 20px;
+      transition: all 0.2s;
+    }
+
+    .ctrl-btn:hover {
+      background: #334155;
+    }
+
+    .ctrl-btn.active-off {
+      background: #EF4444;
+      color: white;
+    }
+
+    .ctrl-btn.btn-hangup {
+      background: #EF4444;
+      color: white;
+      width: 56px;
+      height: 56px;
+    }
+
+    .ctrl-btn.btn-hangup:hover {
+      background: #DC2626;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Top Header -->
+  <header>
+    <div class="brand">
+      <div class="brand-logo">777</div>
+      <div>
+        <div class="brand-title">777 Messenger</div>
+      </div>
+    </div>
+    <div class="brand-badge">Zero-Login Browser Gateway</div>
+  </header>
+
+  <!-- Pre-Call Lobby -->
+  <main id="lobbyView">
+    <div class="join-card">
+      <div class="host-avatar" id="hostAvatar">A</div>
+      <h2 class="host-name" id="hostName">777 Verified Partner</h2>
+      <div class="host-tag" id="hostReferral">Connecting...</div>
+
+      <div class="feature-pill">
+        ⚡ Zero Login • Zero Signup • Instant Browser Connection
+      </div>
+
+      <div class="input-group">
+        <label for="guestNameInput">Your Name or Merchant Code</label>
+        <input type="text" id="guestNameInput" placeholder="e.g. Rahul Sharma / Delhi Merchant" value="Guest Customer">
+      </div>
+
+      <button class="btn-join" id="btnJoinCall" onclick="joinMeeting()">
+        <span>JOIN SECURE CALL</span>
+        <span>→</span>
+      </button>
+
+      <p style="margin-top: 20px; font-size: 12px; color: #64748B;">
+        🔒 Direct WebRTC Peer-to-Peer Encryption.
+      </p>
+    </div>
+  </main>
+
+  <!-- Fullscreen Video Call Room -->
+  <div class="call-container" id="callContainer">
+    <div class="video-viewport">
+      <div class="call-meta-bar">
+        <div class="pulse-dot"></div>
+        <span id="callStatusText" style="font-size: 13px; font-weight: 600;">Connected • 00:00</span>
+      </div>
+
+      <!-- Remote Video (Agent) -->
+      <video class="remote-video" id="remoteVideo" autoplay playsinline></video>
+
+      <!-- Local Video (Customer PIP) -->
+      <video class="local-video" id="localVideo" autoplay playsinline muted></video>
+
+      <!-- Controls -->
+      <div class="controls-bar">
+        <button class="ctrl-btn" id="btnToggleMic" onclick="toggleMic()" title="Mute/Unmute">🎤</button>
+        <button class="ctrl-btn" id="btnToggleCam" onclick="toggleCam()" title="Camera On/Off">📹</button>
+        <button class="ctrl-btn" id="btnSwitchCam" onclick="switchCamera()" title="Flip Camera">🔄</button>
+        <button class="ctrl-btn btn-hangup" onclick="hangupCall()" title="End Call">📞</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Extract Room ID from URL path: /room/:roomId or query ?room=...
+    const pathParts = window.location.pathname.split('/');
+    let roomId = pathParts[pathParts.length - 1];
+    if (!roomId || roomId === 'room' || roomId === 'call') {
+      const urlParams = new URLSearchParams(window.location.search);
+      roomId = urlParams.get('room') || 'room_default';
+    }
+
+    let socket = null;
+    let peerConnection = null;
+    let localStream = null;
+    let callTimer = null;
+    let durationSeconds = 0;
+    let isMuted = false;
+    let isCamOff = false;
+
+    const config = {
+      iceServers: [
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun1.l.google.com:19302' }
+      ]
+    };
+
+    // Load Room metadata on startup
+    async function loadRoomDetails() {
+      try {
+        const res = await fetch(`/api/messenger/rooms/${roomId}`);
+        const data = await res.json();
+        if (data.success && data.room) {
+          const r = data.room;
+          document.getElementById('hostName').innerText = r.hostAgentName || '777 Verified Agent';
+          document.getElementById('hostReferral').innerText = 'Partner Code: ' + (r.hostReferralCode || 'AGENT');
+          document.getElementById('hostAvatar').innerText = (r.hostAgentName || 'A')[0].toUpperCase();
+        }
+      } catch (err) {
+        console.warn('Could not load room meta:', err);
+      }
+    }
+    loadRoomDetails();
+
+    async function joinMeeting() {
+      const guestName = document.getElementById('guestNameInput').value.trim() || 'Guest Customer';
+      const btn = document.getElementById('btnJoinCall');
+      btn.disabled = true;
+      btn.innerText = 'Connecting media devices...';
+
+      try {
+        localStream = await navigator.mediaDevices.getUserMedia({
+          video: true,
+          audio: true
+        });
+        document.getElementById('localVideo').srcObject = localStream;
+      } catch (e) {
+        alert('Please allow Camera & Microphone permissions to connect to the call.');
+        btn.disabled = false;
+        btn.innerText = 'JOIN SECURE CALL →';
+        return;
+      }
+
+      // Hide lobby, show call view
+      document.getElementById('lobbyView').style.display = 'none';
+      document.getElementById('callContainer').style.display = 'flex';
+
+      // Connect Socket.IO
+      socket = io(window.location.origin, {
+        transports: ['websocket', 'polling']
+      });
+
+      socket.on('connect', () => {
+        console.log('[WebRTC Guest] Connected to signaling server');
+        socket.emit('guest_join_room', { roomId, guestName });
+      });
+
+      socket.on('guest_webrtc_signal', async (data) => {
+        if (data.sdpOffer) {
+          await peerConnection.setRemoteDescription(new RTCSessionDescription(data.sdpOffer));
+          const answer = await peerConnection.createAnswer();
+          await peerConnection.setLocalDescription(answer);
+          socket.emit('guest_webrtc_signal', {
+            roomId,
+            sdpAnswer: answer
+          });
+          startTimer();
+        } else if (data.sdpAnswer) {
+          await peerConnection.setRemoteDescription(new RTCSessionDescription(data.sdpAnswer));
+          startTimer();
+        } else if (data.candidate) {
+          await peerConnection.addIceCandidate(new RTCIceCandidate(data.candidate));
+        }
+      });
+
+      socket.on('call_ended', () => {
+        hangupCall(false);
+      });
+
+      setupPeerConnection();
+    }
+
+    async function setupPeerConnection() {
+      peerConnection = new RTCPeerConnection(config);
+
+      localStream.getTracks().forEach(track => {
+        peerConnection.addTrack(track, localStream);
+      });
+
+      peerConnection.ontrack = (event) => {
+        if (event.streams && event.streams[0]) {
+          document.getElementById('remoteVideo').srcObject = event.streams[0];
+        }
+      };
+
+      peerConnection.onicecandidate = (event) => {
+        if (event.candidate && socket) {
+          socket.emit('guest_webrtc_signal', {
+            roomId,
+            candidate: event.candidate
+          });
+        }
+      };
+
+      // Create Offer as Guest
+      const offer = await peerConnection.createOffer();
+      await peerConnection.setLocalDescription(offer);
+
+      socket.emit('guest_webrtc_signal', {
+        roomId,
+        sdpOffer: offer
+      });
+    }
+
+    function startTimer() {
+      if (callTimer) return;
+      durationSeconds = 0;
+      callTimer = setInterval(() => {
+        durationSeconds++;
+        const m = String(Math.floor(durationSeconds / 60)).padStart(2, '0');
+        const s = String(durationSeconds % 60).padStart(2, '0');
+        document.getElementById('callStatusText').innerText = `Connected • ${m}:${s}`;
+      }, 1000);
+    }
+
+    function toggleMic() {
+      if (localStream) {
+        const audio = localStream.getAudioTracks()[0];
+        if (audio) {
+          isMuted = !isMuted;
+          audio.enabled = !isMuted;
+          const btn = document.getElementById('btnToggleMic');
+          btn.classList.toggle('active-off', isMuted);
+          btn.innerText = isMuted ? '🔇' : '🎤';
+        }
+      }
+    }
+
+    function toggleCam() {
+      if (localStream) {
+        const video = localStream.getVideoTracks()[0];
+        if (video) {
+          isCamOff = !isCamOff;
+          video.enabled = !isCamOff;
+          const btn = document.getElementById('btnToggleCam');
+          btn.classList.toggle('active-off', isCamOff);
+          btn.innerText = isCamOff ? '🚫' : '📹';
+        }
+      }
+    }
+
+    async function switchCamera() {
+      if (localStream) {
+        const currentTrack = localStream.getVideoTracks()[0];
+        if (currentTrack) {
+          currentTrack.stop();
+          const currentFacing = currentTrack.getSettings().facingMode;
+          const newFacing = currentFacing === 'user' ? 'environment' : 'user';
+          const newStream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: newFacing }
+          });
+          const newTrack = newStream.getVideoTracks()[0];
+          localStream.removeTrack(currentTrack);
+          localStream.addTrack(newTrack);
+          document.getElementById('localVideo').srcObject = localStream;
+          const sender = peerConnection.getSenders().find(s => s.track.kind === 'video');
+          if (sender) sender.replaceTrack(newTrack);
+        }
+      }
+    }
+
+    function hangupCall(notify = true) {
+      if (callTimer) clearInterval(callTimer);
+      if (localStream) {
+        localStream.getTracks().forEach(t => t.stop());
+      }
+      if (peerConnection) {
+        peerConnection.close();
+      }
+      if (socket && notify) {
+        socket.emit('call_hangup', { roomId, durationSeconds });
+        socket.disconnect();
+      }
+      alert('Call ended. Thank you for connecting with 777 Partner Support.');
+      window.location.reload();
+    }
+  </script>
+</body>
+</html>
