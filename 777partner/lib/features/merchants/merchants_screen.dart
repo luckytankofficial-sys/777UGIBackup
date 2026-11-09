@@ -102,6 +102,161 @@ class _MerchantsScreenState extends ConsumerState<MerchantsScreen> {
     }
   }
 
+  void _showRequestDeboardDialog(Map<String, dynamic> merchant) {
+    final reasonController = TextEditingController();
+    bool isSubmitting = false;
+    final merchantName = merchant["name"]?.toString() ?? "Merchant";
+    final merchantId = merchant["id"]?.toString() ?? merchant["_id"]?.toString() ?? "";
+
+    showDialog(
+      context: context,
+      builder: (dialogCtx) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              backgroundColor: AppTheme.cardSurface,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+                side: const BorderSide(color: AppTheme.borderSubtle),
+              ),
+              title: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEF4444).withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(
+                      Icons.person_remove_rounded,
+                      color: Color(0xFFEF4444),
+                      size: 20,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Text(
+                      "Request Deboard",
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.bold,
+                        color: AppTheme.textPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    "Submit a request to Admin to deboard $merchantName from your network.",
+                    style: const TextStyle(
+                      color: AppTheme.textSecondary,
+                      fontSize: 13,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: reasonController,
+                    maxLines: 3,
+                    style: const TextStyle(color: AppTheme.textPrimary, fontSize: 13),
+                    decoration: InputDecoration(
+                      hintText: "Enter reason for deboarding (e.g. inactive merchant, requested by client, suspicious activity)...",
+                      hintStyle: const TextStyle(color: AppTheme.textMuted, fontSize: 12),
+                      filled: true,
+                      fillColor: AppTheme.cardElevated,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: AppTheme.borderSubtle),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: AppTheme.borderSubtle),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: Color(0xFFEF4444)),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: isSubmitting ? null : () => Navigator.pop(dialogCtx),
+                  child: const Text(
+                    "Cancel",
+                    style: TextStyle(color: AppTheme.textMuted),
+                  ),
+                ),
+                ElevatedButton(
+                  onPressed: isSubmitting
+                      ? null
+                      : () async {
+                          final reason = reasonController.text.trim();
+                          if (reason.isEmpty) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text("Please provide a reason for deboard request"),
+                                backgroundColor: Color(0xFFEF4444),
+                              ),
+                            );
+                            return;
+                          }
+
+                          final messenger = ScaffoldMessenger.of(context);
+                          final nav = Navigator.of(dialogCtx);
+
+                          setDialogState(() => isSubmitting = true);
+                          final res = await ref.read(partnerActionServiceProvider).requestMerchantDeboard(
+                            merchantId: merchantId,
+                            reason: reason,
+                          );
+
+                          nav.pop();
+
+                          if (res["success"] == true) {
+                            messenger.showSnackBar(
+                              SnackBar(
+                                content: Text(res["message"] ?? "Deboard request submitted to Admin!"),
+                                backgroundColor: AppTheme.mintGreen,
+                              ),
+                            );
+                            ref.invalidate(partnerMerchantsProvider);
+                          } else {
+                            messenger.showSnackBar(
+                              SnackBar(
+                                content: Text(res["error"] ?? "Failed to submit deboard request"),
+                                backgroundColor: const Color(0xFFEF4444),
+                              ),
+                            );
+                          }
+                        },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFEF4444),
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  child: isSubmitting
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        )
+                      : const Text("Submit Request"),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
   void _showMerchantDetails(Map<String, dynamic> m) {
     showModalBottomSheet(
       context: context,
@@ -518,6 +673,90 @@ class _MerchantsScreenState extends ConsumerState<MerchantsScreen> {
                   ),
                 ),
               ],
+              const SizedBox(height: 14),
+              // Deboard Status / Action Section
+              if (m["isDeboardRequested"] == true)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFEF4444).withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: const Color(0xFFEF4444).withValues(alpha: 0.4),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.hourglass_top_rounded,
+                        color: Color(0xFFEF4444),
+                        size: 20,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              "Deboard Request Pending",
+                              style: TextStyle(
+                                color: Color(0xFFEF4444),
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              m["deboardRequestReason"] != null &&
+                                      m["deboardRequestReason"].toString().isNotEmpty
+                                  ? "Reason: ${m["deboardRequestReason"]}"
+                                  : "Waiting for Admin approval to deboard this merchant.",
+                              style: const TextStyle(
+                                color: AppTheme.textSecondary,
+                                fontSize: 11,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              else
+                SizedBox(
+                  width: double.infinity,
+                  height: 44,
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _showRequestDeboardDialog(m);
+                    },
+                    icon: const Icon(
+                      Icons.person_remove_rounded,
+                      color: Color(0xFFEF4444),
+                      size: 18,
+                    ),
+                    label: const Text(
+                      "Request Merchant Deboard",
+                      style: TextStyle(
+                        color: Color(0xFFEF4444),
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                      ),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      side: BorderSide(
+                        color: const Color(0xFFEF4444).withValues(alpha: 0.5),
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                  ),
+                ),
               const SizedBox(height: 10),
             ],
           ),
@@ -768,6 +1007,35 @@ class _MerchantsScreenState extends ConsumerState<MerchantsScreen> {
                                             ),
                                           ),
                                         ),
+                                        if (m["isDeboardRequested"] == true) ...[
+                                          const SizedBox(width: 6),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 5,
+                                              vertical: 1.5,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFFEF4444)
+                                                  .withValues(alpha: 0.15),
+                                              borderRadius: BorderRadius.circular(
+                                                4,
+                                              ),
+                                              border: Border.all(
+                                                color: const Color(0xFFEF4444)
+                                                    .withValues(alpha: 0.4),
+                                                width: 0.8,
+                                              ),
+                                            ),
+                                            child: const Text(
+                                              "Deboard Pending",
+                                              style: TextStyle(
+                                                color: Color(0xFFEF4444),
+                                                fontWeight: FontWeight.bold,
+                                                fontSize: 9,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
                                       ],
                                     ),
                                     const SizedBox(height: 2),

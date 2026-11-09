@@ -178,6 +178,45 @@ class PartnerActionService {
       };
     }
   }
+
+  Future<Map<String, dynamic>> requestMerchantDeboard({
+    required String merchantId,
+    required String reason,
+  }) async {
+    String? partnerId = _ref.read(authControllerProvider).partnerId;
+    if (partnerId == null || partnerId.isEmpty) {
+      final d = _ref.read(partnerDashboardProvider).asData?.value;
+      partnerId = d?["partner"]?["id"]?.toString() ?? d?["partner"]?["_id"]?.toString();
+    }
+    if (partnerId == null || partnerId.isEmpty) {
+      return {"success": false, "error": "Partner session not found"};
+    }
+
+    try {
+      final res = await _dio.post(
+        "/partner/merchants/$merchantId/request-deboard",
+        data: {
+          "partnerId": partnerId,
+          "reason": reason,
+        },
+      );
+
+      if (res.data["success"] == true) {
+        _ref.invalidate(partnerMerchantsProvider);
+        _ref.invalidate(partnerDashboardProvider);
+        return {"success": true, "message": res.data["message"] ?? "Deboard request submitted to Admin"};
+      } else {
+        return {"success": false, "error": res.data["error"] ?? "Failed to request deboard"};
+      }
+    } on DioException catch (e) {
+      return {
+        "success": false,
+        "error": e.response?.data?["error"] ?? e.message ?? "Server error",
+      };
+    } catch (e) {
+      return {"success": false, "error": e.toString()};
+    }
+  }
 }
 
 final partnerActionServiceProvider = Provider<PartnerActionService>((ref) {

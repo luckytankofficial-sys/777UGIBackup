@@ -347,7 +347,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                                 fit: BoxFit.scaleDown,
                                 alignment: Alignment.centerLeft,
                                 child: Text(
-                                  "Automatic Payout: Every Sunday 10:00 PM IST",
+                                  "Settlement Cycle: Direct Admin Payout • Resets On Settlement",
                                   style: TextStyle(
                                     color: Colors.white.withValues(alpha: 0.95),
                                     fontSize: 11.5,
