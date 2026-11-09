@@ -197,17 +197,18 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           final totalMerchants = stats["totalMerchants"] ?? 0;
           final earnedUsdt = (stats["totalCommissionEarnedUsdt"] as num?)?.toDouble() ?? 0.00;
 
-          // Total Transaction Volume (Referred USDT volume deposited on platform)
-          final double totalVolumeUsdt = ((stats["weeklyVolumeUsdt"] as num?)?.toDouble() != null && ((stats["weeklyVolumeUsdt"] as num?)?.toDouble() ?? 0) > 0)
-              ? (stats["weeklyVolumeUsdt"] as num).toDouble()
-              : ((stats["totalVolumeUsdt"] as num?)?.toDouble()
-                  ?? (data["totalVolume"] as num?)?.toDouble()
-                  ?? 0.00);
+          // Volume this week strictly reflects verified/approved USDT volume in current settlement period
+          final double weeklyVolumeUsdt = (stats["weeklyVolumeUsdt"] as num?)?.toDouble() ?? 0.00;
+          final double totalVolumeUsdt = (stats["totalVolumeUsdt"] as num?)?.toDouble()
+              ?? (data["totalVolume"] as num?)?.toDouble()
+              ?? 0.00;
 
-          // Dynamic Available Commission derived directly from volume * commissionPercent:
-          // Scales immediately whenever admin updates commissionPercent (e.g. 0.5% -> 1.0% -> 100%) or exchangeRate
-          final double availableUsdt = (stats["availableBalanceUsdt"] as num?)?.toDouble() ?? (earnedUsdt * (commPercent / 100.0));
-          final double availableInr = (stats["availableBalanceInr"] as num?)?.toDouble() ?? (availableUsdt * sellingRate);
+          // Available Unsettled Commission (Resets to 0.00 upon admin settlement)
+          final double availableUsdt = (stats["availableBalanceUsdt"] as num?)?.toDouble()
+              ?? (stats["totalCommissionEarnedUsdt"] as num?)?.toDouble()
+              ?? 0.00;
+          final double availableInr = (stats["availableBalanceInr"] as num?)?.toDouble()
+              ?? (availableUsdt * sellingRate);
 
           return RefreshIndicator(
             onRefresh: () async => ref.invalidate(partnerDashboardProvider),
@@ -412,7 +413,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                             ),
                             const SizedBox(height: 6),
                             Text(
-                              "${totalVolumeUsdt.toStringAsFixed(2)} USDT",
+                              "${weeklyVolumeUsdt.toStringAsFixed(2)} USDT",
                               style: const TextStyle(
                                 color: AppTheme.primaryLight,
                                 fontSize: 26,
@@ -422,7 +423,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              "≈ ₹${(totalVolumeUsdt * exchangeRate).toStringAsFixed(0)} INR",
+                              "≈ ₹${(weeklyVolumeUsdt * exchangeRate).toStringAsFixed(0)} INR",
                               style: const TextStyle(color: AppTheme.darkTextSecondary, fontSize: 12, fontWeight: FontWeight.w600),
                             ),
                           ],

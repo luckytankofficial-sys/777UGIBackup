@@ -1230,10 +1230,10 @@ async function getEnrichedAgents() {
       return matchSeller || matchPartner;
     });
 
-    // All lifetime verified deposits for referred sellers
-    const agentLifetimeTxs = agentAllTxs.filter(t => ['verified', 'approved', 'paid'].includes((t.status || '').toLowerCase()));
+    // All lifetime verified deposits for referred sellers (strictly approved / verified / paid / completed)
+    const agentLifetimeTxs = agentAllTxs.filter(t => ['verified', 'approved', 'paid', 'completed'].includes((t.status || '').toLowerCase()));
 
-    // Unsettled deposits (strictly created AFTER lastSettledAt)
+    // Unsettled deposits (strictly verified deposits created AFTER lastSettledAt)
     const agentCurrentPeriodTxs = agentLifetimeTxs.filter(t => {
       if (!lastSettled) return true;
       const txTime = new Date(t.created_at || t.createdAt);
@@ -1242,25 +1242,25 @@ async function getEnrichedAgents() {
 
     const totalVolumeUsdt = agentLifetimeTxs.reduce((sum, t) => sum + (Number(t.amount_usdt || t.amountUsdt) || 0), 0);
     const currentPeriodVolumeUsdt = agentCurrentPeriodTxs.reduce((sum, t) => sum + (Number(t.amount_usdt || t.amountUsdt) || 0), 0);
+    // Weekly volume strictly counts approved/verified deposits in the current unsettled period within the last 7 days
     const weeklyVolumeUsdt = agentCurrentPeriodTxs
       .filter(t => new Date(t.created_at || t.createdAt) >= sevenDaysAgo)
       .reduce((sum, t) => sum + (Number(t.amount_usdt || t.amountUsdt) || 0), 0);
 
-    // If weekly verified volume is 0, also check weekly total deposits (including recent)
-    const weeklyAllVolume = agentAllTxs
-      .filter(t => new Date(t.created_at || t.createdAt) >= sevenDaysAgo && (t.status || '').toLowerCase() !== 'rejected')
-      .reduce((sum, t) => sum + (Number(t.amount_usdt || t.amountUsdt) || 0), 0);
-
     const commPercent = Number(agent.commissionPercent || settings.partnerRate || 0.5);
 
-    // Current Unsettled Commission (USDT) -> Becomes 0 after settlement!
+    // Current Unsettled Commission (USDT) -> Strictly 0.00 after settlement or when no verified deposits!
     const currentCommSum = agentCurrentPeriodTxs.reduce((sum, t) => sum + (Number(t.commission_amount || t.commissionAmount) || 0), 0);
-    const currentCommissionUsdt = currentCommSum > 0
-      ? currentCommSum
-      : parseFloat((currentPeriodVolumeUsdt * (commPercent / 100.0)).toFixed(2));
+    const currentCommissionUsdt = agentCurrentPeriodTxs.length === 0
+      ? 0.00
+      : (currentCommSum > 0
+        ? currentCommSum
+        : parseFloat((currentPeriodVolumeUsdt * (commPercent / 100.0)).toFixed(2)));
 
-    // Current Unsettled Commission in INR -> Used in Payout Statement & Resets to 0!
-    const currentCommissionInr = parseFloat((currentCommissionUsdt * sellingRate).toFixed(2));
+    // Current Unsettled Commission in INR -> Used in Payout Statement & Resets to 0.00!
+    const currentCommissionInr = agentCurrentPeriodTxs.length === 0
+      ? 0.00
+      : parseFloat((currentCommissionUsdt * sellingRate).toFixed(2));
 
     // Lifetime Commission (USDT & INR) for tracking historical performance
     const lifetimeCommSum = agentLifetimeTxs.reduce((sum, t) => sum + (Number(t.commission_amount || t.commissionAmount) || 0), 0);
@@ -1277,10 +1277,10 @@ async function getEnrichedAgents() {
       commissionPercent: commPercent,
       totalVolumeUsdt: parseFloat(totalVolumeUsdt.toFixed(2)),
       currentPeriodVolumeUsdt: parseFloat(currentPeriodVolumeUsdt.toFixed(2)),
-      weeklyVolumeUsdt: parseFloat((weeklyVolumeUsdt > 0 ? weeklyVolumeUsdt : (weeklyAllVolume > 0 ? weeklyAllVolume : totalVolumeUsdt)).toFixed(2)),
-      // Current Accrued / Unsettled (This is what needs to be paid out and resets to 0!)
+      weeklyVolumeUsdt: parseFloat(weeklyVolumeUsdt.toFixed(2)),
+      // Current Accrued / Unsettled (Resets to 0.00 upon Admin Settlement!)
       totalCommissionUsdt: parseFloat(currentCommissionUsdt.toFixed(2)),
-      totalEarned: currentCommissionInr,      // INR value used by Admin Payout Statement (Resets to 0!)
+      totalEarned: currentCommissionInr,      // INR value used by Admin Payout Statement (Resets to 0.00!)
       totalEarnedInr: currentCommissionInr,   // Explicit INR alias
       totalEarnedUsdt: parseFloat(currentCommissionUsdt.toFixed(2)),
       // Historical stats
@@ -1294,9 +1294,9 @@ async function getEnrichedAgents() {
         const sVerifiedTxs = sTxs.filter(t => ['verified', 'approved', 'paid', 'completed'].includes((t.status || '').toLowerCase()));
         const sPendingTxs = sTxs.filter(t => (t.status || '').toLowerCase() === 'pending');
         const verifiedVol = sVerifiedTxs.reduce((sum, t) => sum + (Number(t.amount_usdt || t.amountUsdt) || 0), 0);
-        const totalVol = sTxs.filter(t => (t.status || '').toLowerCase() !== 'rejected').reduce((sum, t) => sum + (Number(t.amount_usdt || t.amountUsdt) || 0), 0);
-        const displayVol = verifiedVol > 0 ? verifiedVol : totalVol;
-        const totalCount = sTxs.length > 0 ? sTxs.length : (displayVol > 0 ? 1 : 0);
+        // Strictly verified volume! Pending volume must NEVER be counted before approval!
+        const displayVol = parseFloat(verifiedVol.toFixed(2));
+        const totalCount = sVerifiedTxs.length;
 
         // Merchant KYC logic: if seller has added bank account or UPI details -> KYC Complete, else KYC Pending
         let bankObj = s.bankDetails || s.bank_details || {};
@@ -1433,7 +1433,7 @@ async function getPartnerDashboard(partnerId) {
       totalCommissionEarnedUsdt: totalCommissionUsdt,
       totalCommissionEarnedInr: totalCommissionInr,
       totalVolumeUsdt: enriched.totalVolumeUsdt || 0,
-      weeklyVolumeUsdt: enriched.weeklyVolumeUsdt || enriched.totalVolumeUsdt || 0,
+      weeklyVolumeUsdt: enriched.weeklyVolumeUsdt !== undefined ? enriched.weeklyVolumeUsdt : 0,
       currentPeriodVolumeUsdt: enriched.currentPeriodVolumeUsdt || 0,
       totalVolume: enriched.totalVolumeUsdt || 0,
       pendingWithdrawalInr: 0
@@ -1479,6 +1479,7 @@ async function settleAgentCommission(agentId, { reference, notes, adminEmail } =
   // Update user's last_settled_at in database
   if (pgPool) {
     try {
+      await pgPool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS last_settled_at TIMESTAMPTZ');
       await pgPool.query('UPDATE users SET last_settled_at = $1 WHERE id = $2', [now, agent.id]);
       await pgPool.query(`
         INSERT INTO withdrawals (id, partner_id, amount_usdt, amount_inr, payout_method, bank_details, reference, status, created_at)
@@ -1504,14 +1505,17 @@ async function settleAgentCommission(agentId, { reference, notes, adminEmail } =
       .eq('id', agent.id);
     if (error) console.error('[Supabase Error] settleAgentCommission:', error.message);
     await supabase.from('withdrawals').insert([settlementRecord]);
-  } else {
-    const memUser = memStore.users.find(u => String(u.id) === String(agent.id));
-    if (memUser) {
-      memUser.last_settled_at = now;
-      memUser.lastSettledAt = now;
-    }
-    memStore.withdrawals.unshift(settlementRecord);
   }
+
+  // Always keep in-memory models updated in sync
+  const memUser = memStore.users.find(u => String(u.id) === String(agent.id));
+  if (memUser) {
+    memUser.last_settled_at = now;
+    memUser.lastSettledAt = now;
+  }
+  agent.last_settled_at = now;
+  agent.lastSettledAt = now;
+  memStore.withdrawals.unshift(settlementRecord);
 
   return {
     success: true,
