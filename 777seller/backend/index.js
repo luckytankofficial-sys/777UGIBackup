@@ -31,6 +31,8 @@ const io = new Server(server, {
   }
 });
 
+const { initMessenger, broadcastSettlementDeskMessage } = require('./messenger');
+
 // Middleware
 app.use(cors());
 app.use(express.json());
@@ -1052,6 +1054,12 @@ app.post('/api/admin/agents/bulk-settle', async (req, res) => {
           settledAmountUsdt: result.settledAmountUsdt,
           settledAt: result.settledAt
         });
+        // 777 Messenger: Broadcast payout receipt to Agent's Settlement Information Desk
+        try {
+          broadcastSettlementDeskMessage(agentId, result);
+        } catch (e) {
+          console.error('[777 Messenger] Error broadcasting settlement message:', e.message);
+        }
       } catch (err) {
         results.push({ agentId, success: false, error: err.message });
       }
@@ -1091,6 +1099,12 @@ app.post('/api/admin/agents/:id/settle', async (req, res) => {
       settledAmountUsdt: result.settledAmountUsdt,
       settledAt: result.settledAt
     });
+    // 777 Messenger: Broadcast payout receipt to Agent's Settlement Information Desk
+    try {
+      broadcastSettlementDeskMessage(agentId, result);
+    } catch (e) {
+      console.error('[777 Messenger] Error broadcasting settlement message:', e.message);
+    }
     res.json(result);
   } catch (err) {
     console.error('Settlement error:', err);

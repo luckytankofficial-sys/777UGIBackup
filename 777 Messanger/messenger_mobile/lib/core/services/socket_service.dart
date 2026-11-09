@@ -11,6 +11,8 @@ typedef CallAnsweredCallback = void Function(Map<String, dynamic> callData);
 typedef CallEndCallback = void Function(String callId, int? duration);
 typedef IceCandidateCallback = void Function(Map<String, dynamic> candidateData);
 typedef GuestJoinedCallback = void Function(String roomId, String guestName, String socketId);
+typedef ConnectionRequestCallback = void Function(Map<String, dynamic> requestData);
+typedef ConnectionAcceptedCallback = void Function(Map<String, dynamic> partnerData);
 
 class SocketService {
   static final SocketService instance = SocketService._internal();
@@ -30,6 +32,8 @@ class SocketService {
   CallEndCallback? onCallEnded;
   IceCandidateCallback? onIceCandidate;
   GuestJoinedCallback? onGuestJoined;
+  ConnectionRequestCallback? onConnectionRequestReceived;
+  ConnectionAcceptedCallback? onConnectionAccepted;
 
   void connect(String agentId, String token) {
     if (_socket != null && _isConnected && _currentAgentId == agentId) {
@@ -121,6 +125,18 @@ class SocketService {
           data['guestName']?.toString() ?? 'Customer',
           data['socketId']?.toString() ?? '',
         );
+      }
+    });
+
+    _socket!.on('connection_request_received', (data) {
+      if (data is Map && onConnectionRequestReceived != null) {
+        onConnectionRequestReceived!(Map<String, dynamic>.from(data));
+      }
+    });
+
+    _socket!.on('connection_accepted', (data) {
+      if (data is Map && onConnectionAccepted != null) {
+        onConnectionAccepted!(Map<String, dynamic>.from(data));
       }
     });
 

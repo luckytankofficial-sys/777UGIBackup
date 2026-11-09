@@ -17,7 +17,7 @@ android {
     defaultConfig {
         applicationId = "com.crypto777.messenger.messenger_mobile"
         minSdk = 24
-        targetSdk = flutter.targetSdkVersion
+        targetSdk = 35
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
@@ -30,6 +30,9 @@ android {
             storePassword = "777ugiSecurePass123"
             keyAlias = "777key"
             keyPassword = "777ugiSecurePass123"
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
         }
     }
 

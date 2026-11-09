@@ -3,9 +3,60 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../models/message_model.dart';
 
+class CallLogModel {
+  final String id;
+  final String remoteName;
+  final String remoteReferralCode;
+  final String remoteId;
+  final String callType; // 'audio' or 'video'
+  final bool isIncoming;
+  final int durationSeconds;
+  final String status; // 'Answered', 'Missed', 'Declined', 'Outgoing'
+  final DateTime timestamp;
+
+  CallLogModel({
+    required this.id,
+    required this.remoteName,
+    required this.remoteReferralCode,
+    required this.remoteId,
+    required this.callType,
+    required this.isIncoming,
+    required this.durationSeconds,
+    required this.status,
+    required this.timestamp,
+  });
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'remoteName': remoteName,
+    'remoteReferralCode': remoteReferralCode,
+    'remoteId': remoteId,
+    'callType': callType,
+    'isIncoming': isIncoming,
+    'durationSeconds': durationSeconds,
+    'status': status,
+    'timestamp': timestamp.toIso8601String(),
+  };
+
+  factory CallLogModel.fromJson(Map<String, dynamic> json) {
+    return CallLogModel(
+      id: json['id']?.toString() ?? '',
+      remoteName: json['remoteName']?.toString() ?? 'Partner',
+      remoteReferralCode: json['remoteReferralCode']?.toString() ?? 'AGENT',
+      remoteId: json['remoteId']?.toString() ?? '',
+      callType: json['callType']?.toString() ?? 'video',
+      isIncoming: json['isIncoming'] == true,
+      durationSeconds: (json['durationSeconds'] as num?)?.toInt() ?? 0,
+      status: json['status']?.toString() ?? 'Outgoing',
+      timestamp: DateTime.tryParse(json['timestamp']?.toString() ?? '') ?? DateTime.now(),
+    );
+  }
+}
+
 class LocalChatStorage {
   static const String _msgPrefix = '777_msgs_';
   static const String _convListKey = '777_local_conv_keys';
+  static const String _callLogsKey = '777_recent_call_logs';
 
   /// Deterministically creates a conversation ID for two agents
   static String getDirectConvId(String idA, String idB) {
@@ -95,5 +146,33 @@ class LocalChatStorage {
     final msgs = await getMessages(conversationId);
     if (msgs.isEmpty) return null;
     return msgs.last;
+  }
+
+  /// Load all recent call logs
+  static Future<List<CallLogModel>> getCallLogs() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_callLogsKey);
+      if (raw == null || raw.isEmpty) return [];
+
+      final List decoded = jsonDecode(raw) as List;
+      return decoded.map((e) => CallLogModel.fromJson(Map<String, dynamic>.from(e))).toList();
+    } catch (e) {
+      if (kDebugMode) print('[LocalChatStorage] getCallLogs error: $e');
+      return [];
+    }
+  }
+
+  /// Save a call log to local device storage
+  static Future<void> saveCallLog(CallLogModel log) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final logs = await getCallLogs();
+      logs.insert(0, log);
+      if (logs.length > 100) logs.removeRange(100, logs.length);
+      await prefs.setString(_callLogsKey, jsonEncode(logs.map((e) => e.toJson()).toList()));
+    } catch (e) {
+      if (kDebugMode) print('[LocalChatStorage] saveCallLog error: $e');
+    }
   }
 }

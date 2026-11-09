@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import '../core/services/socket_service.dart';
 import '../core/services/webrtc_service.dart';
+import '../core/services/local_chat_storage.dart';
 import '../models/call_session_model.dart';
 import 'auth_provider.dart';
 
@@ -248,6 +249,40 @@ class CallNotifier extends Notifier<CallUiState> {
   }
 
   void _endSession() {
+    final session = state.currentSession;
+    if (session != null) {
+      final myId = ref.read(authProvider).agent?.id ?? '';
+      final isCaller = session.isCaller(myId);
+      final remoteName = isCaller ? session.receiverName : session.callerName;
+      final remoteId = isCaller ? session.receiverId : session.callerId;
+      final duration = state.callDurationSeconds;
+
+      String statusStr;
+      if (duration > 0) {
+        final m = duration ~/ 60;
+        final s = duration % 60;
+        statusStr = 'Answered (${m}m ${s}s)';
+      } else if (isCaller) {
+        statusStr = 'Outgoing (Cancelled)';
+      } else {
+        statusStr = 'Missed';
+      }
+
+      final log = CallLogModel(
+        id: session.callId,
+        remoteName: remoteName,
+        remoteReferralCode: 'PARTNER',
+        remoteId: remoteId,
+        callType: session.callType,
+        isIncoming: !isCaller,
+        durationSeconds: duration,
+        status: statusStr,
+        timestamp: session.startedAt,
+      );
+
+      LocalChatStorage.saveCallLog(log);
+    }
+
     _callTimer?.cancel();
     _callTimer = null;
     webrtc.dispose();

@@ -20,16 +20,36 @@ android {
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
-        targetSdk = flutter.targetSdkVersion
+        targetSdk = 35
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        create("release") {
+            val rootJks = file("${project.rootDir}/../../../release.jks")
+            val altJks = file("/Users/skullgod/777ugi/release.jks")
+            val targetFile = if (rootJks.exists()) rootJks else if (altJks.exists()) altJks else null
+            if (targetFile != null) {
+                storeFile = targetFile
+                storePassword = "777ugiSecurePass123"
+                keyAlias = "777key"
+                keyPassword = "777ugiSecurePass123"
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            val releaseSign = signingConfigs.findByName("release")
+            if (releaseSign?.storeFile != null && releaseSign.storeFile!!.exists()) {
+                signingConfig = releaseSign
+            } else {
+                signingConfig = signingConfigs.getByName("debug")
+            }
         }
     }
 }

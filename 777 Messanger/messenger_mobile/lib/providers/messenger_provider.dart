@@ -14,6 +14,11 @@ class MessengerState {
   final List<ConversationModel> pinnedDesks;
   final List<ConversationModel> directConversations;
   final List<AgentModel> directoryAgents;
+  final List<AgentModel> connections;
+  final List<Map<String, dynamic>> pendingReceivedRequests;
+  final List<Map<String, dynamic>> pendingSentRequests;
+  final List<Map<String, dynamic>> searchResults;
+  final bool isSearching;
   final Map<String, List<MessageModel>> messagesByConv;
   final Map<String, bool> typingStatus; // convId -> isTyping
   final String? activeConversationId;
@@ -24,6 +29,11 @@ class MessengerState {
     this.pinnedDesks = const [],
     this.directConversations = const [],
     this.directoryAgents = const [],
+    this.connections = const [],
+    this.pendingReceivedRequests = const [],
+    this.pendingSentRequests = const [],
+    this.searchResults = const [],
+    this.isSearching = false,
     this.messagesByConv = const {},
     this.typingStatus = const {},
     this.activeConversationId,
@@ -37,6 +47,11 @@ class MessengerState {
     List<ConversationModel>? pinnedDesks,
     List<ConversationModel>? directConversations,
     List<AgentModel>? directoryAgents,
+    List<AgentModel>? connections,
+    List<Map<String, dynamic>>? pendingReceivedRequests,
+    List<Map<String, dynamic>>? pendingSentRequests,
+    List<Map<String, dynamic>>? searchResults,
+    bool? isSearching,
     Map<String, List<MessageModel>>? messagesByConv,
     Map<String, bool>? typingStatus,
     String? activeConversationId,
@@ -47,6 +62,11 @@ class MessengerState {
       pinnedDesks: pinnedDesks ?? this.pinnedDesks,
       directConversations: directConversations ?? this.directConversations,
       directoryAgents: directoryAgents ?? this.directoryAgents,
+      connections: connections ?? this.connections,
+      pendingReceivedRequests: pendingReceivedRequests ?? this.pendingReceivedRequests,
+      pendingSentRequests: pendingSentRequests ?? this.pendingSentRequests,
+      searchResults: searchResults ?? this.searchResults,
+      isSearching: isSearching ?? this.isSearching,
       messagesByConv: messagesByConv ?? this.messagesByConv,
       typingStatus: typingStatus ?? this.typingStatus,
       activeConversationId: activeConversationId ?? this.activeConversationId,
@@ -169,6 +189,15 @@ class MessengerNotifier extends Notifier<MessengerState> {
         directoryAgents: updatedAgents,
       );
     };
+
+    socket.onConnectionRequestReceived = (data) {
+      fetchConnections();
+    };
+
+    socket.onConnectionAccepted = (data) {
+      fetchConnections();
+      fetchConversations();
+    };
   }
 
   Map<String, String> _getAuthHeaders() {
@@ -260,11 +289,120 @@ class MessengerNotifier extends Notifier<MessengerState> {
         final list = (data['agents'] as List? ?? [])
             .map((j) => AgentModel.fromJson(Map<String, dynamic>.from(j)))
             .toList();
-        state = state.copyWith(directoryAgents: list);
+        state = state.copyWith(directoryAgents: list, connections: list);
       }
     } catch (e) {
       if (kDebugMode) print('[MessengerNotifier] fetchDirectory error: $e');
     }
+  }
+
+  Future<void> fetchConnections() async {
+    final token = ref.read(authProvider).token;
+    if (token == null) return;
+
+    try {
+      final url = '${EnvConfig.apiBaseUrl}/messenger/connections';
+      final response = await _dio.get(url, options: Options(headers: _getAuthHeaders()));
+      final data = response.data;
+
+      if (data['success'] == true) {
+        final connList = (data['connections'] as List? ?? [])
+            .map((j) => AgentModel.fromJson(Map<String, dynamic>.from(j)))
+            .toList();
+
+        final received = (data['pendingReceived'] as List? ?? [])
+            .map((j) => Map<String, dynamic>.from(j))
+            .toList();
+
+        final sent = (data['pendingSent'] as List? ?? [])
+            .map((j) => Map<String, dynamic>.from(j))
+            .toList();
+
+        state = state.copyWith(
+          connections: connList,
+          directoryAgents: connList,
+          pendingReceivedRequests: received,
+          pendingSentRequests: sent,
+        );
+      }
+    } catch (e) {
+      if (kDebugMode) print('[MessengerNotifier] fetchConnections error: $e');
+    }
+  }
+
+  Future<void> searchPartners(String query) async {
+    final token = ref.read(authProvider).token;
+    if (token == null) return;
+
+    final term = query.trim();
+    if (term.isEmpty) {
+      state = state.copyWith(searchResults: [], isSearching: false);
+      return;
+    }
+
+    state = state.copyWith(isSearching: true);
+    try {
+      final url = '${EnvConfig.apiBaseUrl}/messenger/search?query=${Uri.encodeComponent(term)}';
+      final response = await _dio.get(url, options: Options(headers: _getAuthHeaders()));
+      final data = response.data;
+
+      if (data['success'] == true) {
+        final list = (data['partners'] as List? ?? [])
+            .map((j) => Map<String, dynamic>.from(j))
+            .toList();
+        state = state.copyWith(searchResults: list, isSearching: false);
+      } else {
+        state = state.copyWith(searchResults: [], isSearching: false);
+      }
+    } catch (e) {
+      if (kDebugMode) print('[MessengerNotifier] searchPartners error: $e');
+      state = state.copyWith(searchResults: [], isSearching: false);
+    }
+  }
+
+  Future<bool> sendConnectionRequest(String targetId) async {
+    final token = ref.read(authProvider).token;
+    if (token == null) return false;
+
+    try {
+      final url = '${EnvConfig.apiBaseUrl}/messenger/connection/request';
+      final response = await _dio.post(
+        url,
+        data: {'targetId': targetId},
+        options: Options(headers: _getAuthHeaders()),
+      );
+      final data = response.data;
+      if (data['success'] == true) {
+        await fetchConnections();
+        return true;
+      }
+    } catch (e) {
+      if (kDebugMode) print('[MessengerNotifier] sendConnectionRequest error: $e');
+    }
+    return false;
+  }
+
+  Future<bool> respondConnectionRequest(String requestId, String action) async {
+    final token = ref.read(authProvider).token;
+    if (token == null) return false;
+
+    try {
+      final url = '${EnvConfig.apiBaseUrl}/messenger/connection/respond';
+      final response = await _dio.post(
+        url,
+        data: {'requestId': requestId, 'action': action},
+        options: Options(headers: _getAuthHeaders()),
+      );
+      final data = response.data;
+      if (data['success'] == true) {
+        await fetchConnections();
+        await fetchConversations();
+        return true;
+      }
+    } catch (e) {
+      if (kDebugMode) print('[MessengerNotifier] respondConnectionRequest error: $e');
+    }
+    return false;
   }
 
   Future<void> fetchMessages(String conversationId) async {

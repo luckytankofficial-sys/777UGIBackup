@@ -230,7 +230,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen> {
           children: [
             Flexible(
               child: Text(
-                desk.isAdminDesk ? 'Official Triple 7 Admin Desk' : desk.title,
+                desk.isAdminDesk ? 'Supreme Leader' : desk.title,
                 style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.bold,

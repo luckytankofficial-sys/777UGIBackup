@@ -31,7 +31,7 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(messengerProvider.notifier).fetchConversations();
-      ref.read(messengerProvider.notifier).fetchDirectory();
+      ref.read(messengerProvider.notifier).fetchConnections();
     });
   }
 
@@ -91,43 +91,27 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> {
         backgroundColor: AppTheme.surfaceColor,
         elevation: 0.5,
         titleSpacing: 16,
-        title: Row(
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              width: 32,
-              height: 32,
-              padding: const EdgeInsets.all(4),
-              decoration: BoxDecoration(
-                color: AppTheme.primaryColor.withValues(alpha: 0.15),
-                shape: BoxShape.circle,
-                border: Border.all(color: AppTheme.primaryColor.withValues(alpha: 0.4)),
+            Text(
+              agent?.isAdmin == true ? 'Supreme Leader' : '777 Messenger',
+              style: const TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w900,
+                letterSpacing: 0.5,
+                color: AppTheme.primaryColor,
               ),
-              child: Image.asset('assets/logo.png', fit: BoxFit.contain),
             ),
-            const SizedBox(width: 10),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  agent?.isAdmin == true ? 'Triple 7 Admin Desk' : 'Triple 7 Messenger',
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 0.5,
-                    color: AppTheme.primaryColor,
-                  ),
+            if (agent != null)
+              Text(
+                agent.isAdmin ? 'Executive Administration' : 'Partner: ${agent.referralCode}',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: AppTheme.textSecondary,
                 ),
-                if (agent != null)
-                  Text(
-                    agent.isAdmin ? 'Executive Administration' : 'Partner: ${agent.referralCode}',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: AppTheme.textSecondary,
-                    ),
-                  ),
-              ],
-            ),
+              ),
           ],
         ),
         actions: [

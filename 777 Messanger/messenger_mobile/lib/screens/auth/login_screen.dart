@@ -103,7 +103,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
                 // Title & Subtitle
                 Text(
-                  'TRIPLE 7 MESSENGER',
+                  '777 MESSENGER',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 26,
@@ -227,7 +227,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
                             Text(
-                              'LOGIN TO TRIPLE 7 MESSENGER',
+                              'LOGIN TO 777 MESSENGER',
                               style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, letterSpacing: 1.0),
                             ),
                             SizedBox(width: 8),

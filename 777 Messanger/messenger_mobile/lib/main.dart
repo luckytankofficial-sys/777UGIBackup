@@ -28,7 +28,7 @@ class MessengerApp extends ConsumerWidget {
       valueListenable: ThemeController.themeMode,
       builder: (context, currentMode, child) {
         return MaterialApp(
-          title: 'Triple 7 Messenger',
+          title: '777 Messenger',
           debugShowCheckedModeBanner: false,
           themeMode: currentMode,
           theme: AppTheme.lightTheme,

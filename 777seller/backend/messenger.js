@@ -14,6 +14,8 @@ const jwt = require('jsonwebtoken');
 
 const JWT_SECRET = process.env.JWT_SECRET || '777-messenger-secure-key-2026';
 
+let globalIo = null;
+
 // In-Memory Realtime Messenger Store (Backed by PostgreSQL / Supabase sync)
 class MessengerStore {
   constructor() {
@@ -22,6 +24,8 @@ class MessengerStore {
     this.onlineAgents = new Map();  // agentId -> Set of socketIds
     this.guestRooms = new Map();    // roomId -> room details
     this.activeCalls = new Map();   // callId -> call details
+    this.connections = new Map();   // agentId -> Set of connected partner agentIds
+    this.connectionRequests = new Map(); // reqId -> request object
   }
 
   generateId(prefix = 'msg') {
@@ -58,10 +62,10 @@ class MessengerStore {
 
     if (!this.conversations.has(convId)) {
       const isSettlement = deskType === 'settlement_desk';
-      const title = isSettlement ? 'Settlement Information Desk' : 'Official 777 Admin Desk';
+      const title = isSettlement ? 'Settlement Information Desk' : 'Supreme Leader';
       const subtitle = isSettlement
         ? 'Weekly Sunday Payouts • Commission Ledger • Rate Broadcasts'
-        : 'Priority Direct Line • Executive Escalations & Trade Inquiries';
+        : 'Priority Direct Line • Executive Oversight';
 
       const conv = {
         id: convId,
@@ -90,7 +94,7 @@ class MessengerStore {
         messageType: isSettlement ? 'settlement_welcome' : 'admin_welcome',
         content: isSettlement
           ? 'Welcome to the 777 Settlement Information Desk. Automated Sunday payout receipts, rate updates, and commission audit alerts will be broadcasted directly here.'
-          : 'Welcome to the Official 777 Admin Desk. Send any urgent merchant queries, manual deposit verifications, or partner requests here.',
+          : 'Welcome to Supreme Leader. Send any urgent merchant queries, manual deposit verifications, or partner escalations directly here.',
         deliveryStatus: 'read',
         createdAt: new Date().toISOString()
       };
@@ -163,6 +167,7 @@ const store = new MessengerStore();
  * Initializes Messenger Routes & Socket.IO Signaling Engine
  */
 function initMessenger(app, io, db) {
+  globalIo = io;
   console.log('[777 Messenger] Initializing real-time messaging & WebRTC engine...');
 
   // ==========================================
@@ -252,7 +257,7 @@ function initMessenger(app, io, db) {
         token,
         partner: {
           id: userId,
-          name: isAdmin ? 'Official Triple 7 Admin Desk' : (user.name || '777 Partner'),
+          name: isAdmin ? 'Supreme Leader' : (user.name || '777 Partner'),
           email: user.email || '',
           phone: user.phone || '',
           referralCode: isAdmin ? 'ADMIN' : (user.referralCode || user.referral_code || 'AGENT001'),
@@ -282,17 +287,47 @@ function initMessenger(app, io, db) {
     }
   };
 
-  // B. Agent Directory (All Active Verified Partners)
+  // B. Agent Directory & Connected Partners
+  // NOTE: By user requirement, directory NO LONGER lists all public agents by default.
+  // Agents must search by Referral Code or Agent Code, then send a connection request.
   app.get('/api/messenger/directory', authenticateAgent, async (req, res) => {
     try {
-      const users = await db.getAllUsers();
       const myId = String(req.agent.userId);
+      const query = (req.query.search || req.query.q || req.query.code || '').trim().toLowerCase();
+      const users = await db.getAllUsers();
+      const myConnections = store.connections.get(myId) || new Set();
 
-      const agents = users
-        .filter(u => u.role === 'partner' && String(u.id || u._id) !== myId && !u.deboarded_at)
-        .map(u => {
+      // If user typed a search query in directory, search partners:
+      if (query) {
+        const matches = users.filter(u => {
+          if (String(u.id || u._id) === myId) return false;
+          if (u.role !== 'partner' || u.deboarded_at) return false;
+          const ref = (u.referralCode || u.referral_code || '').toLowerCase();
+          const phone = (u.phone || '').replace(/\D/g, '');
+          const name = (u.name || '').toLowerCase();
+          const uid = String(u.id || u._id).toLowerCase();
+          return ref === query || ref.includes(query) || phone.includes(query) || name.includes(query) || uid === query;
+        });
+
+        const agents = matches.map(u => {
           const id = String(u.id || u._id);
           const isOnline = store.onlineAgents.has(id) && store.onlineAgents.get(id).size > 0;
+          let connectionStatus = 'none';
+          if (myConnections.has(id)) {
+            connectionStatus = 'connected';
+          } else {
+            for (const reqObj of store.connectionRequests.values()) {
+              if (reqObj.status === 'pending') {
+                if (reqObj.fromAgent.id === myId && reqObj.toAgent.id === id) {
+                  connectionStatus = 'pending_sent';
+                  break;
+                } else if (reqObj.fromAgent.id === id && reqObj.toAgent.id === myId) {
+                  connectionStatus = 'pending_received';
+                  break;
+                }
+              }
+            }
+          }
           return {
             id,
             name: u.name || 'Agent',
@@ -300,11 +335,284 @@ function initMessenger(app, io, db) {
             phone: u.phone || '',
             referralCode: u.referralCode || u.referral_code || 'AGENT',
             isOnline,
-            lastSeen: isOnline ? 'Online' : 'Recently active'
+            lastSeen: isOnline ? 'Online' : 'Recently active',
+            connectionStatus
           };
         });
 
+        return res.json({ success: true, agents });
+      }
+
+      // If no search query, return ONLY verified connected partners
+      const agents = [];
+      for (const partnerId of myConnections) {
+        const u = users.find(user => String(user.id || user._id) === String(partnerId));
+        if (u && !u.deboarded_at) {
+          const isOnline = store.onlineAgents.has(partnerId) && store.onlineAgents.get(partnerId).size > 0;
+          agents.push({
+            id: String(partnerId),
+            name: u.name || 'Agent',
+            email: u.email || '',
+            phone: u.phone || '',
+            referralCode: u.referralCode || u.referral_code || 'AGENT',
+            isOnline,
+            lastSeen: isOnline ? 'Online' : 'Recently active',
+            connectionStatus: 'connected'
+          });
+        }
+      }
+
       return res.json({ success: true, agents });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // B.1 Search Partner by Referral Code / Agent Code
+  app.get('/api/messenger/search', authenticateAgent, async (req, res) => {
+    try {
+      const term = (req.query.query || req.query.code || req.query.q || '').trim().toLowerCase();
+      if (!term) {
+        return res.json({ success: true, partners: [] });
+      }
+
+      const myId = String(req.agent.userId);
+      const users = await db.getAllUsers();
+      const myConnections = store.connections.get(myId) || new Set();
+
+      const matches = users.filter(u => {
+        if (String(u.id || u._id) === myId) return false;
+        if (u.role !== 'partner' || u.deboarded_at) return false;
+        const ref = (u.referralCode || u.referral_code || '').toLowerCase();
+        const phone = (u.phone || '').replace(/\D/g, '');
+        const name = (u.name || '').toLowerCase();
+        const uid = String(u.id || u._id).toLowerCase();
+        return ref === term || ref.includes(term) || phone.includes(term) || name.includes(term) || uid === term;
+      });
+
+      const partners = matches.map(u => {
+        const pid = String(u.id || u._id);
+        const isOnline = store.onlineAgents.has(pid) && store.onlineAgents.get(pid).size > 0;
+        let connectionStatus = 'none';
+        if (myConnections.has(pid)) {
+          connectionStatus = 'connected';
+        } else {
+          for (const reqObj of store.connectionRequests.values()) {
+            if (reqObj.status === 'pending') {
+              if (reqObj.fromAgent.id === myId && reqObj.toAgent.id === pid) {
+                connectionStatus = 'pending_sent';
+                break;
+              } else if (reqObj.fromAgent.id === pid && reqObj.toAgent.id === myId) {
+                connectionStatus = 'pending_received';
+                break;
+              }
+            }
+          }
+        }
+        return {
+          id: pid,
+          name: u.name || 'Partner',
+          email: u.email || '',
+          phone: u.phone || '',
+          referralCode: u.referralCode || u.referral_code || 'AGENT',
+          isOnline,
+          connectionStatus
+        };
+      });
+
+      return res.json({ success: true, partners });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // B.2 Send Connection Request to Partner
+  app.post('/api/messenger/connection/request', authenticateAgent, async (req, res) => {
+    try {
+      const myId = String(req.agent.userId);
+      const { targetId } = req.body;
+      if (!targetId || targetId === myId) {
+        return res.status(400).json({ success: false, error: 'Invalid partner target ID' });
+      }
+
+      const users = await db.getAllUsers();
+      const myUser = users.find(u => String(u.id || u._id) === myId);
+      const targetUser = users.find(u => String(u.id || u._id) === String(targetId));
+
+      if (!targetUser) {
+        return res.status(404).json({ success: false, error: 'Partner not found' });
+      }
+
+      const myConnections = store.connections.get(myId) || new Set();
+      if (myConnections.has(String(targetId))) {
+        return res.status(400).json({ success: false, error: 'Already connected with this partner' });
+      }
+
+      // Check if pending request exists
+      for (const reqObj of store.connectionRequests.values()) {
+        if (reqObj.status === 'pending') {
+          if (reqObj.fromAgent.id === myId && reqObj.toAgent.id === String(targetId)) {
+            return res.json({ success: true, message: 'Request already sent', request: reqObj });
+          }
+          if (reqObj.fromAgent.id === String(targetId) && reqObj.toAgent.id === myId) {
+            // Auto accept if other partner had also requested!
+            reqObj.status = 'accepted';
+            if (!store.connections.has(myId)) store.connections.set(myId, new Set());
+            if (!store.connections.has(String(targetId))) store.connections.set(String(targetId), new Set());
+            store.connections.get(myId).add(String(targetId));
+            store.connections.get(String(targetId)).add(myId);
+            store.getOrCreateDirectConversation(myUser, targetUser);
+
+            if (globalIo) {
+              globalIo.to(`agent_${targetId}`).emit('connection_accepted', {
+                partner: { id: myId, name: myUser?.name || 'Partner', referralCode: myUser?.referralCode || 'AGENT' }
+              });
+              globalIo.to(`agent_${myId}`).emit('connection_accepted', {
+                partner: { id: targetId, name: targetUser.name || 'Partner', referralCode: targetUser.referralCode || 'AGENT' }
+              });
+            }
+            return res.json({ success: true, connected: true, message: 'Connected successfully!' });
+          }
+        }
+      }
+
+      const reqId = `req_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+      const newReq = {
+        id: reqId,
+        fromAgent: {
+          id: myId,
+          name: myUser?.name || '777 Partner',
+          referralCode: myUser?.referralCode || myUser?.referral_code || 'AGENT',
+          phone: myUser?.phone || ''
+        },
+        toAgent: {
+          id: String(targetId),
+          name: targetUser.name || '777 Partner',
+          referralCode: targetUser.referralCode || targetUser.referral_code || 'AGENT',
+          phone: targetUser.phone || ''
+        },
+        status: 'pending',
+        createdAt: new Date().toISOString()
+      };
+
+      store.connectionRequests.set(reqId, newReq);
+
+      if (globalIo) {
+        globalIo.to(`agent_${targetId}`).emit('connection_request_received', newReq);
+        console.log(`[777 Messenger] Connection request ${reqId} sent from ${myId} to ${targetId}`);
+      }
+
+      return res.json({ success: true, request: newReq });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // B.3 Respond to Connection Request (Accept or Decline)
+  app.post('/api/messenger/connection/respond', authenticateAgent, async (req, res) => {
+    try {
+      const myId = String(req.agent.userId);
+      const { requestId, action } = req.body;
+      const connectionReq = store.connectionRequests.get(requestId);
+
+      if (!connectionReq) {
+        return res.status(404).json({ success: false, error: 'Connection request not found' });
+      }
+
+      if (connectionReq.toAgent.id !== myId) {
+        return res.status(403).json({ success: false, error: 'Unauthorized to respond to this request' });
+      }
+
+      if (action === 'accept') {
+        connectionReq.status = 'accepted';
+        const senderId = connectionReq.fromAgent.id;
+
+        if (!store.connections.has(myId)) store.connections.set(myId, new Set());
+        if (!store.connections.has(senderId)) store.connections.set(senderId, new Set());
+
+        store.connections.get(myId).add(senderId);
+        store.connections.get(senderId).add(myId);
+
+        const users = await db.getAllUsers();
+        const myUser = users.find(u => String(u.id || u._id) === myId);
+        const senderUser = users.find(u => String(u.id || u._id) === senderId);
+
+        if (myUser && senderUser) {
+          store.getOrCreateDirectConversation(myUser, senderUser);
+        }
+
+        if (globalIo) {
+          globalIo.to(`agent_${senderId}`).emit('connection_accepted', {
+            partner: {
+              id: myId,
+              name: myUser?.name || '777 Partner',
+              referralCode: myUser?.referralCode || 'AGENT'
+            }
+          });
+          globalIo.to(`agent_${myId}`).emit('connection_accepted', {
+            partner: {
+              id: senderId,
+              name: senderUser?.name || '777 Partner',
+              referralCode: senderUser?.referralCode || 'AGENT'
+            }
+          });
+        }
+
+        return res.json({ success: true, message: 'Connection accepted', partner: connectionReq.fromAgent });
+      } else {
+        connectionReq.status = 'declined';
+        if (globalIo) {
+          globalIo.to(`agent_${connectionReq.fromAgent.id}`).emit('connection_declined', { requestId });
+        }
+        return res.json({ success: true, message: 'Connection declined' });
+      }
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // B.4 Get All Connected Partners & Pending Requests
+  app.get('/api/messenger/connections', authenticateAgent, async (req, res) => {
+    try {
+      const myId = String(req.agent.userId);
+      const users = await db.getAllUsers();
+      const myConnectionsSet = store.connections.get(myId) || new Set();
+
+      const connections = [];
+      for (const partnerId of myConnectionsSet) {
+        const u = users.find(user => String(user.id || user._id) === String(partnerId));
+        if (u && !u.deboarded_at) {
+          const isOnline = store.onlineAgents.has(partnerId) && store.onlineAgents.get(partnerId).size > 0;
+          connections.push({
+            id: String(partnerId),
+            name: u.name || 'Partner',
+            email: u.email || '',
+            phone: u.phone || '',
+            referralCode: u.referralCode || u.referral_code || 'AGENT',
+            isOnline,
+            lastSeen: isOnline ? 'Online' : 'Recently active'
+          });
+        }
+      }
+
+      const pendingReceived = [];
+      const pendingSent = [];
+      for (const reqObj of store.connectionRequests.values()) {
+        if (reqObj.status === 'pending') {
+          if (reqObj.toAgent.id === myId) {
+            pendingReceived.push(reqObj);
+          } else if (reqObj.fromAgent.id === myId) {
+            pendingSent.push(reqObj);
+          }
+        }
+      }
+
+      return res.json({
+        success: true,
+        connections,
+        pendingReceived,
+        pendingSent
+      });
     } catch (err) {
       return res.status(500).json({ success: false, error: err.message });
     }
@@ -486,6 +794,12 @@ function initMessenger(app, io, db) {
       try {
         if (!conversationId || !senderId) return;
 
+        // Settlement Desk is strictly read-only for partners (official broadcast only)
+        if (conversationId.startsWith('sys_settlement_')) {
+          console.log(`[777 Messenger] Ignored partner attempt to post to read-only Settlement Desk: ${conversationId}`);
+          return;
+        }
+
         const msg = {
           id: `msg_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`,
           conversationId,
@@ -665,8 +979,49 @@ function initMessenger(app, io, db) {
   return { store };
 }
 
+/**
+ * Automatically broadcasts official payout receipts to Agent's Settlement Information Desk
+ */
+function broadcastSettlementDeskMessage(agentId, { settledAmountInr, settledAmountUsdt, reference, settledAt, agentName }) {
+  const aid = String(agentId);
+  const convId = `sys_settlement_${aid}`;
+  const desk = store.getSystemDesk(aid, 'settlement_desk');
+
+  const formattedInr = Number(settledAmountInr || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 });
+  const formattedUsdt = Number(settledAmountUsdt || 0).toFixed(2);
+  const refCode = reference || `SETTLE-${Date.now().toString().slice(-6)}`;
+  const dateStr = settledAt ? new Date(settledAt).toLocaleString('en-IN') : new Date().toLocaleString('en-IN');
+
+  const content = `💰 WEEKLY COMMISSION DISBURSED!\n\n• Amount: ₹${formattedInr} (${formattedUsdt} USDT)\n• Settlement Ref: ${refCode}\n• Payout Channel: Direct Bank / UPI\n• Timestamp: ${dateStr}\n\nYour current commission balance has been reset to ₹0.00. Funds will reflect in your registered account as per standard clearing cycles.`;
+
+  const msg = {
+    id: `sys_settle_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+    conversationId: convId,
+    senderId: 'sys_settlement',
+    senderName: 'Settlement Information Desk',
+    messageType: 'settlement_payout',
+    content,
+    deliveryStatus: 'delivered',
+    createdAt: new Date().toISOString()
+  };
+
+  if (!store.messages.has(convId)) {
+    store.messages.set(convId, []);
+  }
+  store.messages.get(convId).push(msg);
+  desk.lastMessage = msg;
+  desk.lastMessageAt = msg.createdAt;
+
+  if (globalIo) {
+    globalIo.to(`agent_${aid}`).emit('new_chat_message', msg);
+    console.log(`[777 Messenger] Broadcasted official settlement message to agent_${aid}: ₹${formattedInr}`);
+  }
+  return msg;
+}
+
 module.exports = {
   initMessenger,
+  broadcastSettlementDeskMessage,
   store
 };
 

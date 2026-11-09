@@ -135,7 +135,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                       Flexible(
                         child: Text(
                           widget.conversation.isAdminDesk
-                              ? 'Official Triple 7 Admin Desk'
+                              ? 'Supreme Leader'
                               : widget.conversation.title,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -203,8 +203,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                     Expanded(
                       child: Text(
                         widget.conversation.isAdminDesk
-                            ? 'Admin responses are prioritized & verified by 777 Executive Core.'
-                            : 'Official Weekly Settlement Desk: Sunday Payouts & Commission Receipts.',
+                            ? 'Supreme Leader priority channel • Direct Executive Oversight.'
+                            : 'Official Weekly Settlement Desk: Sunday Payouts & Commission Receipts (Read-Only).',
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w500,
@@ -235,7 +235,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                   Image.asset('assets/logo.png', width: 48, height: 48),
                                   const SizedBox(height: 12),
                                   Text(
-                                    'Official Triple 7 Admin Desk',
+                                    'Supreme Leader',
                                     style: TextStyle(
                                       fontWeight: FontWeight.bold,
                                       fontSize: 16,
@@ -244,18 +244,49 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                   ),
                                   const SizedBox(height: 8),
                                   Text(
-                                    'Send any urgent merchant queries, manual deposit verifications, or partner escalations here. Messages are stored on your device only.',
+                                    'Send any urgent merchant queries, manual deposit verifications, or partner escalations directly to the Supreme Leader. Messages are stored on your device only.',
                                     textAlign: TextAlign.center,
                                     style: TextStyle(fontSize: 12, color: AppTheme.textSecondary, height: 1.4),
                                   ),
                                 ],
                               ),
                             )
-                          : Text(
-                              'No messages yet.\nStart the conversation below.',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(color: AppTheme.textMuted, fontSize: 13),
-                            ),
+                          : widget.conversation.isSettlementDesk
+                              ? Container(
+                                  margin: const EdgeInsets.all(24),
+                                  padding: const EdgeInsets.all(20),
+                                  decoration: BoxDecoration(
+                                    color: AppTheme.surfaceElevated,
+                                    borderRadius: BorderRadius.circular(16),
+                                    border: Border.all(color: AppTheme.borderColor),
+                                  ),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(Icons.account_balance_wallet_rounded, size: 48, color: AppTheme.settleBlue),
+                                      const SizedBox(height: 12),
+                                      Text(
+                                        'Settlement Information Desk',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 16,
+                                          color: AppTheme.textPrimary,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Text(
+                                        'Official automated broadcast desk. Automated Sunday settlement receipts, payout UTRs, and commission ledger updates will arrive here directly.',
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(fontSize: 12, color: AppTheme.textSecondary, height: 1.4),
+                                      ),
+                                    ],
+                                  ),
+                                )
+                              : Text(
+                                  'No messages yet.\nStart the conversation below.',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(color: AppTheme.textMuted, fontSize: 13),
+                                ),
                     )
                   : ListView.builder(
                       controller: _scrollController,
@@ -270,58 +301,85 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             ),
 
             // Message Input Bar
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-              decoration: BoxDecoration(
-                color: AppTheme.surfaceColor,
-                border: Border(top: BorderSide(color: AppTheme.borderColor)),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: AppTheme.surfaceElevated,
-                        borderRadius: BorderRadius.circular(24),
-                        border: Border.all(color: AppTheme.borderColor),
+            if (widget.conversation.isSettlementDesk)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                decoration: BoxDecoration(
+                  color: AppTheme.surfaceColor,
+                  border: Border(top: BorderSide(color: AppTheme.borderColor)),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.lock_rounded, size: 16, color: AppTheme.textMuted),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Official Broadcast Desk • Read-Only Channel',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AppTheme.textMuted,
                       ),
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                      child: TextField(
-                        controller: _msgController,
-                        style: TextStyle(color: AppTheme.textPrimary, fontSize: 14),
-                        maxLines: 4,
-                        minLines: 1,
-                        textInputAction: TextInputAction.send,
-                        onSubmitted: (_) => _handleSendMessage(),
-                        onChanged: (text) {
-                          ref.read(messengerProvider.notifier).sendTyping(widget.conversation.id, text.trim().isNotEmpty);
-                        },
-                        decoration: InputDecoration(
-                          hintText: isDesk ? 'Type message to ${widget.conversation.title}...' : 'Type a message...',
-                          hintStyle: TextStyle(color: AppTheme.textMuted, fontSize: 14),
-                          border: InputBorder.none,
-                          isDense: true,
-                          contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                    ),
+                  ],
+                ),
+              )
+            else
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                decoration: BoxDecoration(
+                  color: AppTheme.surfaceColor,
+                  border: Border(top: BorderSide(color: AppTheme.borderColor)),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: AppTheme.surfaceElevated,
+                          borderRadius: BorderRadius.circular(24),
+                          border: Border.all(color: AppTheme.borderColor),
+                        ),
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        child: TextField(
+                          controller: _msgController,
+                          style: TextStyle(color: AppTheme.textPrimary, fontSize: 14),
+                          maxLines: 4,
+                          minLines: 1,
+                          textInputAction: TextInputAction.send,
+                          onSubmitted: (_) => _handleSendMessage(),
+                          onChanged: (text) {
+                            ref.read(messengerProvider.notifier).sendTyping(widget.conversation.id, text.trim().isNotEmpty);
+                          },
+                          decoration: InputDecoration(
+                            hintText: widget.conversation.isAdminDesk
+                                ? 'Type message to Supreme Leader...'
+                                : 'Type a message...',
+                            hintStyle: TextStyle(color: AppTheme.textMuted, fontSize: 14),
+                            border: InputBorder.none,
+                            isDense: true,
+                            contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 6),
-                  CircleAvatar(
-                    radius: 21,
-                    backgroundColor: AppTheme.primaryColor,
-                    child: IconButton(
-                      icon: const Icon(
-                        Icons.send_rounded,
-                        color: Colors.white,
-                        size: 19,
+                    const SizedBox(width: 6),
+                    CircleAvatar(
+                      radius: 21,
+                      backgroundColor: AppTheme.primaryColor,
+                      child: IconButton(
+                        icon: const Icon(
+                          Icons.send_rounded,
+                          color: Colors.white,
+                          size: 19,
+                        ),
+                        onPressed: _handleSendMessage,
                       ),
-                      onPressed: _handleSendMessage,
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
           ],
         ),
       ),
@@ -359,7 +417,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             children: [
               if (!isMe) ...[
                 Text(
-                  msg.senderId == 'sys_admin' ? 'Official Triple 7 Admin Desk' : msg.senderName,
+                  msg.senderId == 'sys_admin' ? 'Supreme Leader' : msg.senderName,
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.bold,
