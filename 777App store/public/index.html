@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>App Store</title>
+  <link rel="icon" type="image/x-icon" href="/favicon.ico">
+  <link rel="icon" type="image/png" sizes="32x32" href="/777logo.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="/assets/777logo.png">
+  <link rel="shortcut icon" href="/favicon.ico">
+  <link rel="apple-touch-icon" href="/assets/777logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #030712;
+      --card: #0f172a;
+      --card-border: rgba(255, 255, 255, 0.08);
+      --seller: #10b981;
+      --seller-hover: #059669;
+      --partner: #0284c7;
+      --partner-hover: #0369a1;
+      --auditor: #8b5cf6;
+      --text: #ffffff;
+      --text-muted: #94a3b8;
+      --radius: 20px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: 'Outfit', sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      width: 100%;
+      min-height: 100%;
+      min-height: 100dvh;
+      overflow-x: hidden;
+      overflow-y: auto;
+      background: #030712;
+      background-image: 
+        radial-gradient(circle at 50% 0%, rgba(16, 185, 129, 0.15) 0%, transparent 50%),
+        radial-gradient(circle at 50% 100%, rgba(2, 132, 199, 0.15) 0%, transparent 50%);
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px 16px 32px 16px;
+    }
+
+    .main-wrap {
+      width: min(440px, 100%);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 14px;
+      margin: auto 0;
+    }
+
+    /* Header */
+    .header {
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      margin-bottom: 6px;
+    }
+
+    .hub-logo {
+      width: 64px;
+      height: 64px;
+      border-radius: 18px;
+      object-fit: cover;
+      margin-bottom: 12px;
+      border: 1.5px solid rgba(16, 185, 129, 0.4);
+      box-shadow: 0 8px 24px rgba(16, 185, 129, 0.3);
+      background: #000;
+    }
+
+    .hub-title {
+      font-size: 24px;
+      font-weight: 900;
+      color: #ffffff;
+      letter-spacing: -0.5px;
+    }
+
+    .hub-sub {
+      font-size: 13px;
+      color: var(--text-muted);
+      margin-top: 4px;
+      font-weight: 500;
+    }
+
+    /* App Cards Group */
+    .apps-list {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    /* App Card */
+    .app-card {
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      border-radius: var(--radius);
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+      transition: transform 0.2s ease, border-color 0.2s ease;
+    }
+
+    .app-card:hover {
+      transform: translateY(-2px);
+    }
+
+    .card-seller {
+      border-color: rgba(16, 185, 129, 0.25);
+    }
+    .card-seller:hover {
+      border-color: rgba(16, 185, 129, 0.5);
+    }
+
+    .card-partner {
+      border-color: rgba(2, 132, 199, 0.25);
+    }
+    .card-partner:hover {
+      border-color: rgba(2, 132, 199, 0.5);
+    }
+
+    .card-auditor {
+      border-color: rgba(139, 92, 246, 0.25);
+    }
+    .card-auditor:hover {
+      border-color: rgba(139, 92, 246, 0.5);
+    }
+
+    .card-messenger {
+      border-color: rgba(16, 185, 129, 0.35);
+    }
+    .card-messenger:hover {
+      border-color: rgba(16, 185, 129, 0.6);
+    }
+
+    .app-row {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .app-icon {
+      width: 52px;
+      height: 52px;
+      border-radius: 14px;
+      object-fit: cover;
+      flex-shrink: 0;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: #020617;
+    }
+
+    .app-info {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .app-name {
+      font-size: 17px;
+      font-weight: 800;
+      color: #ffffff;
+      letter-spacing: -0.2px;
+    }
+
+    .app-meta {
+      font-size: 12px;
+      color: var(--text-muted);
+      font-weight: 500;
+    }
+
+    /* Single-Click Big Download Button */
+    .dl-btn {
+      width: 100%;
+      height: 48px;
+      border-radius: 14px;
+      border: none;
+      color: #ffffff;
+      font-size: 14.5px;
+      font-weight: 800;
+      text-decoration: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+    }
+
+    .btn-seller {
+      background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+    }
+    .btn-seller:hover {
+      background: linear-gradient(135deg, #059669 0%, #047857 100%);
+      box-shadow: 0 6px 20px rgba(16, 185, 129, 0.4);
+    }
+
+    .btn-partner {
+      background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);
+    }
+    .btn-partner:hover {
+      background: linear-gradient(135deg, #0369a1 0%, #075985 100%);
+      box-shadow: 0 6px 20px rgba(2, 132, 199, 0.4);
+    }
+
+    .btn-auditor {
+      background: linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%);
+    }
+    .btn-auditor:hover {
+      background: linear-gradient(135deg, #7c3aed 0%, #6d28d9 100%);
+      box-shadow: 0 6px 20px rgba(139, 92, 246, 0.4);
+    }
+
+    .btn-messenger {
+      background: linear-gradient(135deg, #10b981 0%, #047857 100%);
+    }
+    .btn-messenger:hover {
+      background: linear-gradient(135deg, #059669 0%, #064e3b 100%);
+      box-shadow: 0 6px 20px rgba(16, 185, 129, 0.4);
+    }
+
+    .dl-btn:active {
+      transform: scale(0.98);
+    }
+
+    /* Simple Footer Notice */
+    .footer-note {
+      text-align: center;
+      font-size: 11px;
+      color: var(--text-muted);
+      line-height: 1.5;
+      padding: 0 8px;
+      margin-top: 4px;
+    }
+
+    .footer-note b {
+      color: #ffffff;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="main-wrap">
+
+    <!-- Header -->
+    <div class="header">
+      <img src="/assets/777logo.png" alt="777 Logo" class="hub-logo" onerror="this.onerror=null;this.src='/777logo.png';">
+      <h1 class="hub-title">777 App Store</h1>
+      <p class="hub-sub">Official Android Applications</p>
+    </div>
+
+    <!-- In-App Browser (WhatsApp/Telegram) Helper Alert -->
+    <div id="inAppNotice" style="display: none; background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.35); border-radius: 16px; padding: 12px 14px; text-align: left; margin-bottom: 2px;">
+      <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+        <div style="font-size: 13px; font-weight: 800; color: #fbbf24;">⚡ Fast Download Tip</div>
+        <a id="btnOpenChrome" href="#" style="background: #fbbf24; color: #000; font-size: 11.5px; font-weight: 800; padding: 4px 10px; border-radius: 8px; text-decoration: none; white-space: nowrap;">
+          Open in Chrome
+        </a>
+      </div>
+      <p style="font-size: 11.5px; color: #cbd5e1; margin-top: 4px; line-height: 1.4;">
+        If downloading inside WhatsApp or Telegram, tap <b>⋮ top-right</b> &gt; <b>Open in Chrome</b> to prevent pauses.
+      </p>
+    </div>
+
+    <!-- App Downloads List -->
+    <div class="apps-list">
+
+      <!-- 1. Seller App -->
+      <div class="app-card card-seller">
+        <div class="app-row">
+          <img src="/assets/777logo.png" alt="777 Seller App" class="app-icon" onerror="this.onerror=null;this.src='/777logo.png';">
+          <div class="app-info">
+            <h2 class="app-name">777 Seller App</h2>
+            <p class="app-meta" id="sellerMeta">Merchant Trading • 62.9 MB APK</p>
+          </div>
+        </div>
+        <a href="/download/seller-app.apk" download="777_Seller_App.apk" class="dl-btn btn-seller" onclick="onDl(this, '777_Seller_App.apk')">
+          <span>⬇ Download Seller App</span>
+        </a>
+      </div>
+
+      <!-- 2. Partner App -->
+      <div class="app-card card-partner">
+        <div class="app-row">
+          <img src="/assets/partner_logo.jpeg" alt="777 Partner App" class="app-icon" onerror="this.onerror=null;this.src='/partner_logo.jpeg';">
+          <div class="app-info">
+            <h2 class="app-name">777 Partner App</h2>
+            <p class="app-meta" id="partnerMeta">Partner & Agent Network • 56.0 MB APK</p>
+          </div>
+        </div>
+        <a href="/download/partner-app.apk" download="777_Partner_App.apk" class="dl-btn btn-partner" onclick="onDl(this, '777_Partner_App.apk')">
+          <span>⬇ Download Partner App</span>
+        </a>
+      </div>
+
+      <!-- 3. Crypto Auditor App -->
+      <div class="app-card card-auditor">
+        <div class="app-row">
+          <img src="/assets/Logo2.png" alt="777 Crypto Auditor" class="app-icon" onerror="this.onerror=null;this.src='/Logo2.png';">
+          <div class="app-info">
+            <h2 class="app-name">777 Crypto Auditor</h2>
+            <p class="app-meta" id="auditorMeta">Blockchain & Security • 57.3 MB APK</p>
+          </div>
+        </div>
+        <a href="/download/crypto-auditor.apk" download="777_Crypto_Auditor.apk" class="dl-btn btn-auditor" onclick="onDl(this, '777_Crypto_Auditor.apk')">
+          <span>⬇ Download Crypto Auditor</span>
+        </a>
+      </div>
+
+      <!-- 4. Triple 7 Messenger App -->
+      <div class="app-card card-messenger" style="opacity: 0.9;">
+        <div class="app-row">
+          <img src="/assets/messenger_logo.png" alt="Triple 7 Messenger" class="app-icon" onerror="this.onerror=null;this.src='/messenger_logo.png';">
+          <div class="app-info">
+            <h2 class="app-name">Triple 7 Messenger</h2>
+            <p class="app-meta" id="messengerMeta">Internal Partner Network • Coming Soon</p>
+          </div>
+        </div>
+        <div class="dl-btn" style="background: rgba(16, 185, 129, 0.15); border: 1px dashed rgba(16, 185, 129, 0.4); color: #34D399; cursor: default;">
+          <span>⏳ Coming Soon</span>
+        </div>
+      </div>
+
+    </div>
+
+    <p class="footer-note">Official Release • Verified Keystore Signed</p>
+
+  </div>
+
+  <script>
+    // In-App browser detection (WhatsApp, Telegram, Instagram, FB)
+    (function checkInApp() {
+      const ua = (navigator.userAgent || navigator.vendor || window.opera || '').toLowerCase();
+      const isInApp = ua.includes('whatsapp') || ua.includes('telegram') || ua.includes('fban') || ua.includes('fbav') || ua.includes('instagram');
+      if (isInApp) {
+        const box = document.getElementById('inAppNotice');
+        const btn = document.getElementById('btnOpenChrome');
+        if (box) box.style.display = 'block';
+        if (btn) {
+          const rawHost = window.location.href.replace(/^https?:\/\//, '');
+          btn.href = 'intent://' + rawHost + '#Intent;scheme=https;package=com.android.chrome;end';
+        }
+      }
+    })();
+
+    // Download feedback
+    function onDl(btn, filename) {
+      if (!btn) return;
+      const orig = btn.innerHTML;
+      btn.innerHTML = `<span>⏳ Downloading... (Check Notifications)</span>`;
+      setTimeout(() => {
+        btn.innerHTML = orig;
+      }, 5000);
+    }
+
+    // Auto-detect dynamic updates from backend /api/apps
+    async function syncApps() {
+      try {
+        const res = await fetch('/api/apps', { cache: 'no-store' });
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.apps && Array.isArray(data.apps)) {
+            data.apps.forEach(app => {
+              if (app.id === 'seller') {
+                const el = document.getElementById('sellerMeta');
+                if (el) el.textContent = `Merchant Trading • ${app.size} APK`;
+              }
+              if (app.id === 'partner') {
+                const el = document.getElementById('partnerMeta');
+                if (el) el.textContent = `Partner & Agent Network • ${app.size} APK`;
+              }
+              if (app.id === 'auditor' || app.id === 'crypto-auditor') {
+                const el = document.getElementById('auditorMeta');
+                if (el) el.textContent = `Blockchain & Security • ${app.size} APK`;
+              }
+              if (app.id === 'messenger' || app.id === '777-messenger') {
+                const el = document.getElementById('messengerMeta');
+                if (el) el.textContent = `Internal Partner Network • Coming Soon`;
+              }
+            });
+          }
+        }
+      } catch (_) {}
+    }
+    syncApps();
+  </script>
+
+</body>
+</html>

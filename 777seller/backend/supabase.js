@@ -127,7 +127,7 @@ function formatUser(u) {
     commissionPercent: Number(u.commission_percent || u.commissionPercent || 0.5),
     bankDetails: u.bank_details || u.bankDetails || {},
     referredByAgentId: u.referred_by_agent_id || u.referredByAgentId || null,
-    lastSettledAt: u.last_settled_at || u.lastSettledAt || null,
+    lastSettledAt: u.last_settled_at || u.lastSettledAt || (u.bank_details && u.bank_details.lastSettledAt) || (u.bankDetails && u.bankDetails.lastSettledAt) || null,
     lastReadNotificationsAt: u.last_read_notifications_at || u.lastReadNotificationsAt || null,
     merchantCode: 'MER-' + (u.id ? String(u.id).slice(-4).toUpperCase() : '0000'),
     createdAt: u.created_at || u.createdAt || new Date().toISOString()
@@ -178,6 +178,8 @@ function formatTransaction(tx) {
     network: tx.network || 'TRC20',
     txHash: tx.tx_hash || tx.txHash || '',
     status: rawStatus,
+    isSettled: Boolean(tx.is_settled || tx.isSettled || tx.settled_at || tx.settledAt),
+    settledAt: tx.settled_at || tx.settledAt || null,
     partnerId: tx.partner_id || tx.partnerId || null,
     commissionAmount: Number(tx.commission_amount !== undefined ? tx.commission_amount : (tx.commissionAmount || 0)),
     payout: formattedPayout,
@@ -1205,6 +1207,7 @@ async function getEnrichedAgents() {
   const agents = users.filter(u => u.role === 'partner');
   const transactions = await getAllTransactions();
   const settings = await getSettings();
+  const deboardRequests = await getDeboardRequests();
 
   const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
   const sellingRate = settings.sellingRate || 93.5;
@@ -1213,15 +1216,20 @@ async function getEnrichedAgents() {
     const agentIdStr = String(agent.id || agent._id);
     const agentRefCode = (agent.referralCode || agent.referral_code || '').trim().toLowerCase();
     const referredSellers = users.filter(u => {
+      // Exclude deboarded sellers completely so they disappear from Partner App upon Admin approval
+      if (u.role === 'deboarded' || u.deboarded_at) return false;
       const matchId = String(u.referredByAgentId || u.referred_by_agent_id) === agentIdStr;
       const matchCode = agentRefCode && (u.referredByCode || u.referral_code_used || '').toLowerCase() === agentRefCode;
       return matchId || matchCode;
     });
     const sellerIds = referredSellers.map(s => String(s.id || s._id));
 
-    const lastSettled = (agent.lastSettledAt || agent.last_settled_at) 
-      ? new Date(agent.lastSettledAt || agent.last_settled_at) 
-      : null;
+    const lastSettled = (
+      agent.lastSettledAt || 
+      agent.last_settled_at || 
+      (agent.bankDetails && (agent.bankDetails.lastSettledAt || agent.bankDetails.last_settled_at)) || 
+      (agent.bank_details && (agent.bank_details.lastSettledAt || agent.bank_details.last_settled_at))
+    ) ? new Date(agent.lastSettledAt || agent.last_settled_at || agent.bankDetails?.lastSettledAt || agent.bank_details?.lastSettledAt) : null;
 
     // All lifetime transactions (including pending and verified)
     const agentAllTxs = transactions.filter(t => {
@@ -1242,10 +1250,8 @@ async function getEnrichedAgents() {
 
     const totalVolumeUsdt = agentLifetimeTxs.reduce((sum, t) => sum + (Number(t.amount_usdt || t.amountUsdt) || 0), 0);
     const currentPeriodVolumeUsdt = agentCurrentPeriodTxs.reduce((sum, t) => sum + (Number(t.amount_usdt || t.amountUsdt) || 0), 0);
-    // Weekly volume strictly counts approved/verified deposits in the current unsettled period within the last 7 days
-    const weeklyVolumeUsdt = agentCurrentPeriodTxs
-      .filter(t => new Date(t.created_at || t.createdAt) >= sevenDaysAgo)
-      .reduce((sum, t) => sum + (Number(t.amount_usdt || t.amountUsdt) || 0), 0);
+    // Active cycle volume: strictly verified deposits in the current period since last settlement (NO 7-day timer cutoff!)
+    const weeklyVolumeUsdt = currentPeriodVolumeUsdt;
 
     const commPercent = Number(agent.commissionPercent || settings.partnerRate || 0.5);
 
@@ -1314,6 +1320,7 @@ async function getEnrichedAgents() {
           s.kycStatus === 'verified'
         );
         const kycStatus = hasAccountDetails ? 'completed' : 'pending';
+        const deboardReq = (deboardRequests || []).find(r => String(r.merchant_id || r.merchantId) === sid && (r.status || '').toLowerCase() === 'pending');
 
         return {
           id: sid,
@@ -1330,7 +1337,11 @@ async function getEnrichedAgents() {
           transactionsCount: totalCount,
           txCount: totalCount,
           verifiedDepositsCount: sVerifiedTxs.length,
-          pendingDepositsCount: sPendingTxs.length
+          pendingDepositsCount: sPendingTxs.length,
+          isDeboardRequested: Boolean(deboardReq),
+          deboardRequestId: deboardReq ? deboardReq.id : null,
+          deboardRequestReason: deboardReq ? deboardReq.reason : null,
+          deboardRequestedAt: deboardReq ? (deboardReq.created_at || deboardReq.createdAt) : null
         };
       })
     };
@@ -1476,11 +1487,22 @@ async function settleAgentCommission(agentId, { reference, notes, adminEmail } =
     created_at: now
   };
 
+  const updatedBank = {
+    ...(agent.bankDetails || agent.bank_details || {}),
+    lastSettledAt: now
+  };
+
   // Update user's last_settled_at in database
   if (pgPool) {
     try {
-      await pgPool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS last_settled_at TIMESTAMPTZ');
+      await pgPool.query('UPDATE users SET bank_details = $1 WHERE id = $2', [JSON.stringify(updatedBank), agent.id]);
+    } catch (_) {}
+    try {
       await pgPool.query('UPDATE users SET last_settled_at = $1 WHERE id = $2', [now, agent.id]);
+    } catch (err) {
+      console.warn('[PostgreSQL Pool Notice] settleAgentCommission last_settled_at:', err.message);
+    }
+    try {
       await pgPool.query(`
         INSERT INTO withdrawals (id, partner_id, amount_usdt, amount_inr, payout_method, bank_details, reference, status, created_at)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
@@ -1498,13 +1520,54 @@ async function settleAgentCommission(agentId, { reference, notes, adminEmail } =
     } catch (err) {
       console.error('[PostgreSQL Error] settleAgentCommission:', err.message);
     }
-  } else if (supabase) {
-    const { error } = await supabase
-      .from('users')
-      .update({ last_settled_at: now })
-      .eq('id', agent.id);
-    if (error) console.error('[Supabase Error] settleAgentCommission:', error.message);
-    await supabase.from('withdrawals').insert([settlementRecord]);
+
+    try {
+      const sIds = (enriched.referredSellers || []).map(s => String(s.id || s._id || s.sellerId));
+      await pgPool.query(`
+        ALTER TABLE transactions ADD COLUMN IF NOT EXISTS is_settled BOOLEAN DEFAULT FALSE;
+        ALTER TABLE transactions ADD COLUMN IF NOT EXISTS settled_at TIMESTAMPTZ;
+      `);
+      if (sIds.length > 0) {
+        await pgPool.query(`
+          UPDATE transactions
+          SET is_settled = TRUE, settled_at = $1
+          WHERE (partner_id = $2 OR user_id = ANY($3::text[]))
+            AND (status IN ('verified', 'approved', 'paid', 'completed', 'confirmed'))
+            AND (created_at <= $1)
+        `, [now, agent.id, sIds]);
+      } else {
+        await pgPool.query(`
+          UPDATE transactions
+          SET is_settled = TRUE, settled_at = $1
+          WHERE partner_id = $2
+            AND (status IN ('verified', 'approved', 'paid', 'completed', 'confirmed'))
+            AND (created_at <= $1)
+        `, [now, agent.id]);
+      }
+    } catch (err) {
+      console.warn('[PostgreSQL Notice] settle transactions:', err.message);
+    }
+  }
+
+  if (supabase) {
+    try {
+      await supabase
+        .from('users')
+        .update({ bank_details: updatedBank, last_settled_at: now })
+        .eq('id', agent.id);
+    } catch (_) {
+      try {
+        await supabase
+          .from('users')
+          .update({ bank_details: updatedBank })
+          .eq('id', agent.id);
+      } catch (_) {}
+    }
+    try {
+      await supabase.from('withdrawals').insert([settlementRecord]);
+    } catch (err) {
+      console.error('[Supabase Error] settleAgentCommission insert withdrawal:', err.message);
+    }
   }
 
   // Always keep in-memory models updated in sync
@@ -1512,10 +1575,30 @@ async function settleAgentCommission(agentId, { reference, notes, adminEmail } =
   if (memUser) {
     memUser.last_settled_at = now;
     memUser.lastSettledAt = now;
+    memUser.bank_details = updatedBank;
+    memUser.bankDetails = updatedBank;
   }
   agent.last_settled_at = now;
   agent.lastSettledAt = now;
+  agent.bank_details = updatedBank;
+  agent.bankDetails = updatedBank;
   memStore.withdrawals.unshift(settlementRecord);
+
+  // Update in-memory transactions to mark them settled
+  const sIdStrings = (enriched.referredSellers || []).map(s => String(s.id || s._id || s.sellerId));
+  (memStore.transactions || []).forEach(t => {
+    const matchPartner = String(t.partner_id || t.partnerId) === String(agent.id);
+    const matchSeller = sIdStrings.includes(String(t.user_id || t.userId));
+    if (matchPartner || matchSeller) {
+      const tTime = new Date(t.created_at || t.createdAt || 0).getTime();
+      if (tTime <= new Date(now).getTime()) {
+        t.is_settled = true;
+        t.isSettled = true;
+        t.settled_at = now;
+        t.settledAt = now;
+      }
+    }
+  });
 
   return {
     success: true,
@@ -2059,21 +2142,222 @@ async function deboardAgent(agentId) {
 }
 
 async function deboardSeller(sellerId) {
+  let result = null;
   if (pgPool) {
-    const res = await pgPool.query("UPDATE users SET role = 'deboarded', deboarded_at = NOW() WHERE id = $1 RETURNING *", [sellerId]);
-    return res.rows[0] ? formatUser(res.rows[0]) : null;
+    try {
+      const res = await pgPool.query("UPDATE users SET role = 'deboarded', deboarded_at = NOW() WHERE id = $1 RETURNING *", [sellerId]);
+      if (res.rows[0]) result = formatUser(res.rows[0]);
+    } catch (err) {
+      console.warn('[PostgreSQL Error] deboardSeller:', err.message);
+    }
   }
-  if (supabase) {
-    const { data } = await supabase.from('users').update({ role: 'deboarded', deboarded_at: new Date().toISOString() }).eq('id', sellerId).select().single();
-    return data ? formatUser(data) : null;
+  if (!result && supabase) {
+    try {
+      const { data } = await supabase.from('users').update({ role: 'deboarded', deboarded_at: new Date().toISOString() }).eq('id', sellerId).select().single();
+      if (data) result = formatUser(data);
+    } catch (_) {}
   }
-  const s = memStore.users.find(x => String(x.id) === String(sellerId));
+  const s = (memStore.users || []).find(x => String(x.id || x._id) === String(sellerId));
   if (s) {
     s.role = 'deboarded';
     s.deboarded_at = new Date().toISOString();
-    return formatUser(s);
+    if (!result) result = formatUser(s);
   }
-  return null;
+  return result;
+}
+
+// ==========================================
+// 14b. Merchant Deboard Requests (Partner -> Admin)
+// ==========================================
+async function getDeboardRequests() {
+  if (pgPool) {
+    try {
+      await pgPool.query(`
+        CREATE TABLE IF NOT EXISTS merchant_deboard_requests (
+          id TEXT PRIMARY KEY,
+          merchant_id TEXT NOT NULL,
+          merchant_name TEXT,
+          merchant_email TEXT,
+          merchant_phone TEXT,
+          partner_id TEXT NOT NULL,
+          partner_name TEXT,
+          partner_code TEXT,
+          reason TEXT,
+          status TEXT DEFAULT 'pending',
+          created_at TIMESTAMPTZ DEFAULT NOW(),
+          reviewed_at TIMESTAMPTZ,
+          reviewed_by TEXT
+        );
+      `);
+      const { rows } = await pgPool.query('SELECT * FROM merchant_deboard_requests ORDER BY created_at DESC');
+      return rows;
+    } catch (err) {
+      console.warn('[PostgreSQL Error] getDeboardRequests:', err.message);
+    }
+  }
+
+  if (supabase) {
+    try {
+      const { data } = await supabase.from('merchant_deboard_requests').select('*').order('created_at', { ascending: false });
+      if (data && data.length >= 0) return data;
+    } catch (_) {}
+  }
+
+  memStore.deboardRequests = memStore.deboardRequests || [];
+  return memStore.deboardRequests;
+}
+
+async function createDeboardRequest({ merchantId, partnerId, reason }) {
+  const crypto = require('crypto');
+  const users = await getAllUsers();
+  const merchant = users.find(u => String(u.id || u._id) === String(merchantId));
+  if (!merchant) throw new Error('Merchant not found');
+
+  const partner = users.find(u => String(u.id || u._id) === String(partnerId));
+  if (!partner) throw new Error('Partner agent not found');
+
+  const now = new Date().toISOString();
+  const requestRecord = {
+    id: `dbr_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+    merchant_id: String(merchant.id || merchant._id),
+    merchant_name: merchant.name || 'Merchant',
+    merchant_email: merchant.email || '',
+    merchant_phone: merchant.phone || '',
+    partner_id: String(partner.id || partner._id),
+    partner_name: partner.name || 'Partner Agent',
+    partner_code: partner.referralCode || partner.referral_code || 'AGENT',
+    reason: (reason || '').trim() || 'Partner requested deboarding',
+    status: 'pending',
+    created_at: now
+  };
+
+  if (pgPool) {
+    try {
+      await pgPool.query(`
+        CREATE TABLE IF NOT EXISTS merchant_deboard_requests (
+          id TEXT PRIMARY KEY,
+          merchant_id TEXT NOT NULL,
+          merchant_name TEXT,
+          merchant_email TEXT,
+          merchant_phone TEXT,
+          partner_id TEXT NOT NULL,
+          partner_name TEXT,
+          partner_code TEXT,
+          reason TEXT,
+          status TEXT DEFAULT 'pending',
+          created_at TIMESTAMPTZ DEFAULT NOW(),
+          reviewed_at TIMESTAMPTZ,
+          reviewed_by TEXT
+        );
+      `);
+      await pgPool.query(`
+        INSERT INTO merchant_deboard_requests (id, merchant_id, merchant_name, merchant_email, merchant_phone, partner_id, partner_name, partner_code, reason, status, created_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+      `, [
+        requestRecord.id,
+        requestRecord.merchant_id,
+        requestRecord.merchant_name,
+        requestRecord.merchant_email,
+        requestRecord.merchant_phone,
+        requestRecord.partner_id,
+        requestRecord.partner_name,
+        requestRecord.partner_code,
+        requestRecord.reason,
+        requestRecord.status,
+        requestRecord.created_at
+      ]);
+    } catch (err) {
+      console.warn('[PostgreSQL Error] createDeboardRequest:', err.message);
+    }
+  }
+
+  if (supabase) {
+    try {
+      await supabase.from('merchant_deboard_requests').insert([requestRecord]);
+    } catch (_) {}
+  }
+
+  memStore.deboardRequests = memStore.deboardRequests || [];
+  memStore.deboardRequests.unshift(requestRecord);
+
+  addAuditLog({
+    actionMessage: `Partner ${partner.name} requested deboard for merchant ${merchant.name}: "${requestRecord.reason}"`,
+    adminName: 'Partner Portal'
+  });
+
+  return requestRecord;
+}
+
+async function approveDeboardRequest(requestId, adminEmail = 'Super Admin') {
+  const requests = await getDeboardRequests();
+  const req = requests.find(r => String(r.id) === String(requestId));
+  if (!req) throw new Error('Deboard request not found');
+
+  const now = new Date().toISOString();
+
+  // 1. Deboard the seller account
+  const deboardedUser = await deboardSeller(req.merchant_id || req.merchantId);
+
+  // 2. Mark request approved
+  if (pgPool) {
+    try {
+      await pgPool.query('UPDATE merchant_deboard_requests SET status = $1, reviewed_at = $2, reviewed_by = $3 WHERE id = $4', ['approved', now, adminEmail, requestId]);
+    } catch (_) {}
+  }
+
+  if (supabase) {
+    try {
+      await supabase.from('merchant_deboard_requests').update({ status: 'approved', reviewed_at: now, reviewed_by: adminEmail }).eq('id', requestId);
+    } catch (_) {}
+  }
+
+  const memReq = (memStore.deboardRequests || []).find(r => String(r.id) === String(requestId));
+  if (memReq) {
+    memReq.status = 'approved';
+    memReq.reviewed_at = now;
+    memReq.reviewed_by = adminEmail;
+  }
+
+  addAuditLog({
+    actionMessage: `Admin approved deboard request for merchant ${req.merchant_name} (Requested by Partner ${req.partner_name})`,
+    adminName: adminEmail
+  });
+
+  return { success: true, message: `Merchant ${req.merchant_name} has been deboarded successfully.`, request: req, deboardedUser };
+}
+
+async function rejectDeboardRequest(requestId, adminEmail = 'Super Admin') {
+  const requests = await getDeboardRequests();
+  const req = requests.find(r => String(r.id) === String(requestId));
+  if (!req) throw new Error('Deboard request not found');
+
+  const now = new Date().toISOString();
+
+  if (pgPool) {
+    try {
+      await pgPool.query('UPDATE merchant_deboard_requests SET status = $1, reviewed_at = $2, reviewed_by = $3 WHERE id = $4', ['rejected', now, adminEmail, requestId]);
+    } catch (_) {}
+  }
+
+  if (supabase) {
+    try {
+      await supabase.from('merchant_deboard_requests').update({ status: 'rejected', reviewed_at: now, reviewed_by: adminEmail }).eq('id', requestId);
+    } catch (_) {}
+  }
+
+  const memReq = (memStore.deboardRequests || []).find(r => String(r.id) === String(requestId));
+  if (memReq) {
+    memReq.status = 'rejected';
+    memReq.reviewed_at = now;
+    memReq.reviewed_by = adminEmail;
+  }
+
+  addAuditLog({
+    actionMessage: `Admin dismissed/rejected deboard request for merchant ${req.merchant_name}`,
+    adminName: adminEmail
+  });
+
+  return { success: true, message: `Deboard request for ${req.merchant_name} dismissed.`, request: req };
 }
 
 // 15. Partner Self-Service Operations
@@ -2266,6 +2550,10 @@ module.exports = {
   updateUserProfile,
   deboardAgent,
   deboardSeller,
+  getDeboardRequests,
+  createDeboardRequest,
+  approveDeboardRequest,
+  rejectDeboardRequest,
   updatePartnerBankDetails,
   getPartnerWithdrawals,
   createPartnerWithdrawal,

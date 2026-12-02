@@ -868,6 +868,7 @@ class _MerchantsScreenState extends ConsumerState<MerchantsScreen> {
               ),
               data: (merchants) {
                 final filtered = merchants.where((m) {
+                  if (m["role"] == "deboarded" || m["isDeboarded"] == true) return false;
                   final name = (m["name"] ?? "").toString().toLowerCase();
                   final email = (m["email"] ?? "").toString().toLowerCase();
                   return name.contains(_searchQuery) ||

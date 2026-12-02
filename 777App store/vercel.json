@@ -1,0 +1,175 @@
+{
+  "cleanUrls": true,
+  "functions": {
+    "index.js": {
+      "maxDuration": 60,
+      "memory": 1024
+    },
+    "app.js": {
+      "maxDuration": 60,
+      "memory": 1024
+    }
+  },
+  "headers": [
+    {
+      "source": "/download/(.*)",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/vnd.android.package-archive"
+        },
+        {
+          "key": "Accept-Ranges",
+          "value": "bytes"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=86400, s-maxage=604800, stale-while-revalidate=86400"
+        },
+        {
+          "key": "Access-Control-Allow-Origin",
+          "value": "*"
+        }
+      ]
+    },
+    {
+      "source": "/download/seller-app(.*)",
+      "headers": [
+        {
+          "key": "Content-Disposition",
+          "value": "attachment; filename=\"777_Seller_App.apk\""
+        }
+      ]
+    },
+    {
+      "source": "/download/777_Seller_App(.*)",
+      "headers": [
+        {
+          "key": "Content-Disposition",
+          "value": "attachment; filename=\"777_Seller_App.apk\""
+        }
+      ]
+    },
+    {
+      "source": "/download/partner-app(.*)",
+      "headers": [
+        {
+          "key": "Content-Disposition",
+          "value": "attachment; filename=\"777_Partner_App.apk\""
+        }
+      ]
+    },
+    {
+      "source": "/download/777_Partner_App(.*)",
+      "headers": [
+        {
+          "key": "Content-Disposition",
+          "value": "attachment; filename=\"777_Partner_App.apk\""
+        }
+      ]
+    },
+    {
+      "source": "/download/crypto-auditor(.*)",
+      "headers": [
+        {
+          "key": "Content-Disposition",
+          "value": "attachment; filename=\"777_Crypto_Auditor.apk\""
+        }
+      ]
+    },
+    {
+      "source": "/download/777_Crypto_Auditor(.*)",
+      "headers": [
+        {
+          "key": "Content-Disposition",
+          "value": "attachment; filename=\"777_Crypto_Auditor.apk\""
+        }
+      ]
+    },
+    {
+      "source": "/download/messenger-app(.*)",
+      "headers": [
+        {
+          "key": "Content-Disposition",
+          "value": "attachment; filename=\"777_Messenger_App.apk\""
+        }
+      ]
+    },
+    {
+      "source": "/download/777_Messenger_App(.*)",
+      "headers": [
+        {
+          "key": "Content-Disposition",
+          "value": "attachment; filename=\"777_Messenger_App.apk\""
+        }
+      ]
+    },
+    {
+      "source": "/favicon.ico",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "image/x-icon"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=86400"
+        }
+      ]
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/download/seller-app",
+      "destination": "/download/seller-app.apk"
+    },
+    {
+      "source": "/download/777_Seller_App.apk",
+      "destination": "/download/seller-app.apk"
+    },
+    {
+      "source": "/download/partner-app",
+      "destination": "/download/partner-app.apk"
+    },
+    {
+      "source": "/download/777_Partner_App.apk",
+      "destination": "/download/partner-app.apk"
+    },
+    {
+      "source": "/download/crypto-auditor",
+      "destination": "/download/crypto-auditor.apk"
+    },
+    {
+      "source": "/download/777_Crypto_Auditor.apk",
+      "destination": "/download/crypto-auditor.apk"
+    },
+    {
+      "source": "/download/messenger-app",
+      "destination": "/download/777_Messenger_App.apk"
+    },
+    {
+      "source": "/download/messenger-app.apk",
+      "destination": "/download/777_Messenger_App.apk"
+    },
+    {
+      "source": "/seller",
+      "destination": "/download/seller-app.apk"
+    },
+    {
+      "source": "/partner",
+      "destination": "/download/partner-app.apk"
+    },
+    {
+      "source": "/auditor",
+      "destination": "/download/crypto-auditor.apk"
+    },
+    {
+      "source": "/leo",
+      "destination": "/download/crypto-auditor.apk"
+    },
+    {
+      "source": "/messenger",
+      "destination": "/download/777_Messenger_App.apk"
+    }
+  ]
+}

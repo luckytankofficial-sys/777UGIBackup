@@ -1,0 +1,52 @@
+[[headers]]
+  for = "/download/*"
+  [headers.values]
+    Content-Type = "application/vnd.android.package-archive"
+    Accept-Ranges = "bytes"
+    Cache-Control = "public, max-age=86400, s-maxage=604800, stale-while-revalidate=86400"
+    Access-Control-Allow-Origin = "*"
+
+[[redirects]]
+  from = "/download/seller-app"
+  to = "/download/seller-app.apk"
+  status = 200
+
+[[redirects]]
+  from = "/download/partner-app"
+  to = "/download/partner-app.apk"
+  status = 200
+
+[[redirects]]
+  from = "/download/crypto-auditor"
+  to = "/download/crypto-auditor.apk"
+  status = 200
+
+[[redirects]]
+  from = "/download/messenger-app"
+  to = "/download/777_Messenger_App.apk"
+  status = 200
+
+[[redirects]]
+  from = "/seller"
+  to = "/download/seller-app.apk"
+  status = 200
+
+[[redirects]]
+  from = "/partner"
+  to = "/download/partner-app.apk"
+  status = 200
+
+[[redirects]]
+  from = "/auditor"
+  to = "/download/crypto-auditor.apk"
+  status = 200
+
+[[redirects]]
+  from = "/leo"
+  to = "/download/crypto-auditor.apk"
+  status = 200
+
+[[redirects]]
+  from = "/messenger"
+  to = "/download/777_Messenger_App.apk"
+  status = 200

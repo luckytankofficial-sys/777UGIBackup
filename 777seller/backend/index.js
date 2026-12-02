@@ -521,16 +521,46 @@ app.get('/api/admin/dashboard', async (req, res) => {
     const activeAgents = users.filter(u => u.role === 'partner').length;
     const pendingDeposits = deposits.filter(d => d.status === 'pending').length;
 
-    // Calculate valid OTC trading volume (approved, verified, completed, paid, confirmed)
+    // Calculate valid UNSETTLED OTC trading volume (deducts settled volume upon settlement!)
+    const enrichedAgents = await db.getEnrichedAgents();
+    const agentSettledMap = new Map();
+    enrichedAgents.forEach(a => {
+      const ls = a.lastSettledAt || a.last_settled_at;
+      if (ls) {
+        agentSettledMap.set(String(a.id || a._id), new Date(ls).getTime());
+      }
+    });
+
+    const isTxSettled = (d) => {
+      if (d.isSettled || d.is_settled || d.settledAt || d.settled_at) return true;
+      const pid = String(d.partnerId || d.partner_id || '');
+      if (pid && agentSettledMap.has(pid)) {
+        const sTime = agentSettledMap.get(pid);
+        const dTime = new Date(d.createdAt || d.created_at || 0).getTime();
+        if (dTime <= sTime) return true;
+      }
+      const uid = String(d.userId || d.user_id || '');
+      const u = users.find(x => String(x.id || x._id) === uid);
+      if (u) {
+        const refId = String(u.referredByAgentId || u.referred_by_agent_id || '');
+        if (refId && agentSettledMap.has(refId)) {
+          const sTime = agentSettledMap.get(refId);
+          const dTime = new Date(d.createdAt || d.created_at || 0).getTime();
+          if (dTime <= sTime) return true;
+        }
+      }
+      return false;
+    };
+
     const validVolumeDeposits = deposits.filter(d => {
       const st = (d.status || '').toLowerCase();
-      return ['approved', 'verified', 'completed', 'paid', 'confirmed'].includes(st);
+      return ['approved', 'verified', 'completed', 'paid', 'confirmed'].includes(st) && !isTxSettled(d);
     });
 
     let totalVolume = validVolumeDeposits.reduce((sum, d) => sum + (parseFloat(d.amountUsdt || d.amount_usdt) || 0), 0);
     if (totalVolume === 0 && deposits.length > 0) {
-      const nonRejected = deposits.filter(d => (d.status || '').toLowerCase() !== 'rejected');
-      totalVolume = nonRejected.reduce((sum, d) => sum + (parseFloat(d.amountUsdt || d.amount_usdt) || 0), 0);
+      const nonRejectedUnsettled = deposits.filter(d => (d.status || '').toLowerCase() !== 'rejected' && !isTxSettled(d));
+      totalVolume = nonRejectedUnsettled.reduce((sum, d) => sum + (parseFloat(d.amountUsdt || d.amount_usdt) || 0), 0);
     }
 
     res.json({
@@ -708,6 +738,83 @@ app.post(['/api/admin/sellers/:id/deboard', '/api/admin/merchants/:id/deboard'],
     res.json({ success: true, message: 'Seller deboarded successfully', user: result });
   } catch (err) {
     console.error(`[DEBOARD ERROR]`, err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// ==========================================
+// Merchant Deboard Requests (Partner -> Admin)
+// ==========================================
+app.post(['/api/partner/merchants/:id/request-deboard', '/partner/merchants/:id/request-deboard'], async (req, res) => {
+  try {
+    const merchantId = req.params.id;
+    const partnerId = req.body.partnerId || req.userId;
+    const reason = req.body.reason;
+    if (!merchantId) return res.status(400).json({ success: false, error: 'Merchant ID is required' });
+    if (!partnerId) return res.status(400).json({ success: false, error: 'Partner ID is required' });
+
+    const request = await db.createDeboardRequest({ merchantId, partnerId, reason });
+    io.emit('new_deboard_request', request);
+    res.json({ success: true, message: 'Deboard request submitted to Admin successfully', request });
+  } catch (err) {
+    console.error('Deboard request error:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.get(['/api/admin/merchants/deboard-requests', '/admin/merchants/deboard-requests'], async (req, res) => {
+  try {
+    const raw = await db.getDeboardRequests();
+    const formatted = (raw || []).map(r => ({
+      id: r.id,
+      merchantId: r.merchant_id || r.merchantId,
+      merchant_id: r.merchant_id || r.merchantId,
+      merchantName: r.merchant_name || r.merchantName || 'Merchant',
+      merchant_name: r.merchant_name || r.merchantName || 'Merchant',
+      merchantEmail: r.merchant_email || r.merchantEmail || '',
+      merchant_email: r.merchant_email || r.merchantEmail || '',
+      merchantPhone: r.merchant_phone || r.merchantPhone || '',
+      merchant_phone: r.merchant_phone || r.merchantPhone || '',
+      partnerId: r.partner_id || r.partnerId,
+      partner_id: r.partner_id || r.partnerId,
+      partnerName: r.partner_name || r.partnerName || 'Partner Agent',
+      partner_name: r.partner_name || r.partnerName || 'Partner Agent',
+      partnerCode: r.partner_code || r.partnerCode || '',
+      partner_code: r.partner_code || r.partnerCode || '',
+      reason: r.reason || '',
+      status: r.status || 'pending',
+      createdAt: r.created_at || r.createdAt || new Date().toISOString(),
+      created_at: r.created_at || r.createdAt || new Date().toISOString()
+    })).filter(r => (r.status || '').toLowerCase() === 'pending');
+
+    res.json(formatted);
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post(['/api/admin/merchants/deboard-requests/:id/approve', '/admin/merchants/deboard-requests/:id/approve'], async (req, res) => {
+  try {
+    const { id } = req.params;
+    const adminEmail = req.body.adminEmail || 'Super Admin';
+    const result = await db.approveDeboardRequest(id, adminEmail);
+    io.emit('deboard_request_resolved', { requestId: id, status: 'approved' });
+    res.json(result);
+  } catch (err) {
+    console.error('Approve deboard request error:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post(['/api/admin/merchants/deboard-requests/:id/reject', '/admin/merchants/deboard-requests/:id/reject'], async (req, res) => {
+  try {
+    const { id } = req.params;
+    const adminEmail = req.body.adminEmail || 'Super Admin';
+    const result = await db.rejectDeboardRequest(id, adminEmail);
+    io.emit('deboard_request_resolved', { requestId: id, status: 'rejected' });
+    res.json(result);
+  } catch (err) {
+    console.error('Reject deboard request error:', err);
     res.status(500).json({ success: false, error: err.message });
   }
 });
@@ -1435,7 +1542,6 @@ app.post(['/api/admin/system/purge-sample-data', '/api/admin/clean-test-data', '
 });
 
 // 777 Messenger Engine (Realtime Messaging & WebRTC Signaling)
-const { initMessenger } = require('./messenger');
 initMessenger(app, io, db);
 
 const PORT = process.env.PORT || 5001;

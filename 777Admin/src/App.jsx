@@ -38,8 +38,11 @@ import {
   Store,
   ArrowUpDown,
   CreditCard,
-  Building2
+  Building2,
+  Globe,
+  UserX
 } from 'lucide-react';
+import usdtLogo from './assets/usdt_logo.png';
 
 export default function App() {
   // Theme State (Dark / Light)
@@ -143,6 +146,10 @@ export default function App() {
   const [merchantAgentFilter, setMerchantAgentFilter] = useState('all');
   const [merchantBankFilter, setMerchantBankFilter] = useState('all');
   const [selectedMerchantForTrades, setSelectedMerchantForTrades] = useState(null);
+  const [sellerToDeboard, setSellerToDeboard] = useState(null);
+  const [deboardRequests, setDeboardRequests] = useState([]);
+  const [showDeboardRequestsModal, setShowDeboardRequestsModal] = useState(false);
+  const [deboardResolvingId, setDeboardResolvingId] = useState(null);
 
   // Detail Modals State
   const [selectedAgentDetail, setSelectedAgentDetail] = useState(null);
@@ -221,13 +228,104 @@ export default function App() {
     );
   };
 
-  // Live calculated metrics across application (Guarantees zero sample entries)
-  const cleanVolume = deposits.filter(d => !isSampleDeposit(d) && ['approved', 'verified', 'confirmed', 'paid'].includes((d.status || '').toLowerCase())).reduce((acc, d) => acc + (parseFloat(d.amountUsdt || d.amount_usdt) || 0), 0);
-  const totalSubmittedVolume = deposits.filter(d => !isSampleDeposit(d) && (d.status || '').toLowerCase() !== 'rejected').reduce((acc, d) => acc + (parseFloat(d.amountUsdt || d.amount_usdt) || 0), 0);
-  const liveOtcVolume = cleanVolume > 0 ? cleanVolume : (totalSubmittedVolume > 0 ? totalSubmittedVolume : (parseFloat(metrics.totalVolume) || 0));
-  const cleanSellersCount = users.filter(u => u.role === 'seller' && !isSampleUser(u)).length;
+  // Helper to check if a deposit has been settled (either directly flagged or belonging to a settled partner agent prior to their last settlement timestamp)
+  const isDepositSettled = (d) => {
+    if (!d) return false;
+    if (d.isSettled || d.is_settled || d.settledAt || d.settled_at) return true;
+
+    const dTime = new Date(d.createdAt || d.created_at || 0).getTime();
+    if (!dTime) return false;
+
+    // Direct partnerId check
+    const partnerId = String(d.partnerId || d.partner_id || '');
+    if (partnerId) {
+      const matchedAgent = agents.find(a => String(a.id || a._id) === partnerId);
+      if (matchedAgent?.lastSettledAt || matchedAgent?.last_settled_at) {
+        const settleTime = new Date(matchedAgent.lastSettledAt || matchedAgent.last_settled_at).getTime();
+        if (dTime <= settleTime) return true;
+      }
+    }
+
+    // Seller lookup check
+    const userId = String(d.userId || d.user_id || (typeof d.userId === 'object' ? d.userId?.id || d.userId?._id : '') || '');
+    if (userId) {
+      const seller = users.find(u => String(u.id || u._id) === userId);
+      if (seller) {
+        const refId = String(seller.referredByAgentId || seller.referred_by_agent_id || '');
+        const matchedAgent = agents.find(a => 
+          (refId && String(a.id || a._id) === refId) ||
+          (seller.referralCode && a.referralCode && a.referralCode.toUpperCase() === seller.referralCode.toUpperCase())
+        );
+        if (matchedAgent?.lastSettledAt || matchedAgent?.last_settled_at) {
+          const settleTime = new Date(matchedAgent.lastSettledAt || matchedAgent.last_settled_at).getTime();
+          if (dTime <= settleTime) return true;
+        }
+      }
+    }
+
+    return false;
+  };
+
+  // Live calculated metrics across application (Guarantees zero sample entries & deducts settled volume)
+  const cleanVolume = deposits
+    .filter(d => !isSampleDeposit(d) && !isDepositSettled(d) && ['approved', 'verified', 'confirmed', 'paid'].includes((d.status || '').toLowerCase()))
+    .reduce((acc, d) => acc + (parseFloat(d.amountUsdt || d.amount_usdt) || 0), 0);
+  const totalSubmittedVolume = deposits
+    .filter(d => !isSampleDeposit(d) && !isDepositSettled(d) && (d.status || '').toLowerCase() !== 'rejected')
+    .reduce((acc, d) => acc + (parseFloat(d.amountUsdt || d.amount_usdt) || 0), 0);
+  const liveOtcVolume = deposits.length > 0 
+    ? (cleanVolume > 0 ? cleanVolume : (totalSubmittedVolume > 0 ? totalSubmittedVolume : 0))
+    : (parseFloat(metrics.totalVolume) || 0);
+  const cleanSellers = users.filter(u => u.role === 'seller' && !isSampleUser(u));
+  const cleanSellersCount = cleanSellers.length;
   const cleanAgentsCount = agents.filter(a => !isSampleUser(a)).length;
   const pendingDepositsCount = deposits.filter(d => !isSampleDeposit(d) && (d.status || '').toLowerCase() === 'pending').length;
+
+  // Track seen sellers so a subtle notification red dot appears whenever a new seller signs up
+  const [seenSellerIds, setSeenSellerIds] = useState(() => {
+    try {
+      const stored = localStorage.getItem('admin_seen_seller_ids');
+      return stored ? JSON.parse(stored) : null;
+    } catch (_) {
+      return null;
+    }
+  });
+
+  // Initialize seen IDs on initial load if not already set
+  useEffect(() => {
+    if (cleanSellers.length > 0) {
+      const currentIds = cleanSellers.map(s => String(s.id || s._id));
+      const stored = localStorage.getItem('admin_seen_seller_ids');
+      if (!stored) {
+        localStorage.setItem('admin_seen_seller_ids', JSON.stringify(currentIds));
+        setSeenSellerIds(currentIds);
+      }
+    }
+  }, [cleanSellers.length]);
+
+  // If admin is currently on 'merchants' tab, automatically keep seen list updated
+  useEffect(() => {
+    if (activeTab === 'merchants' && cleanSellers.length > 0) {
+      const currentIds = cleanSellers.map(s => String(s.id || s._id));
+      setSeenSellerIds(currentIds);
+      try {
+        localStorage.setItem('admin_seen_seller_ids', JSON.stringify(currentIds));
+      } catch (_) {}
+    }
+  }, [activeTab, cleanSellers.length]);
+
+  const hasNewUnseenSeller = seenSellerIds
+    ? cleanSellers.some(s => !seenSellerIds.includes(String(s.id || s._id)))
+    : false;
+
+  const handleOpenMerchantsTab = () => {
+    setActiveTab('merchants');
+    const currentIds = cleanSellers.map(s => String(s.id || s._id));
+    setSeenSellerIds(currentIds);
+    try {
+      localStorage.setItem('admin_seen_seller_ids', JSON.stringify(currentIds));
+    } catch (_) {}
+  };
 
   // Helper to resolve dynamic auto-generated or uploaded QR Code URL
   const resolveQrUrl = (address, customQrUrl) => {
@@ -457,16 +555,50 @@ export default function App() {
           });
           setDeposits(clean);
           const pCount = clean.filter(d => (d.status || '').toLowerCase() === 'pending').length;
-          const approvedOrValid = clean.filter(d => ['approved', 'verified', 'confirmed', 'paid'].includes((d.status || '').toLowerCase()));
+          const approvedOrValid = clean.filter(d => !isDepositSettled(d) && ['approved', 'verified', 'confirmed', 'paid'].includes((d.status || '').toLowerCase()));
           const calcVol = approvedOrValid.reduce((sum, d) => sum + (parseFloat(d.amountUsdt || d.amount_usdt) || 0), 0);
           setMetrics(prev => ({
             ...prev,
             pendingDeposits: pCount,
-            totalVolume: calcVol > 0 ? calcVol : prev.totalVolume
+            totalVolume: calcVol
           }));
         }
       })
       .catch(err => console.error(err));
+
+    // Fetch Partner Merchant Deboard Requests
+    fetch(`${apiHost}/api/admin/merchants/deboard-requests`, { headers: getHeaders() })
+      .then(res => {
+        if (res.status === 401) { handleAuthError(); return []; }
+        return res.json();
+      })
+      .then(data => {
+        const raw = Array.isArray(data) ? data : (data && Array.isArray(data.requests) ? data.requests : []);
+        const clean = raw.map(r => ({
+          ...r,
+          id: r.id,
+          merchantId: r.merchantId || r.merchant_id,
+          merchant_id: r.merchantId || r.merchant_id,
+          merchantName: r.merchantName || r.merchant_name,
+          merchant_name: r.merchantName || r.merchant_name,
+          merchantEmail: r.merchantEmail || r.merchant_email,
+          merchant_email: r.merchantEmail || r.merchant_email,
+          merchantPhone: r.merchantPhone || r.merchant_phone,
+          merchant_phone: r.merchantPhone || r.merchant_phone,
+          partnerId: r.partnerId || r.partner_id,
+          partner_id: r.partnerId || r.partner_id,
+          partnerName: r.partnerName || r.partner_name,
+          partner_name: r.partnerName || r.partner_name,
+          partnerCode: r.partnerCode || r.partner_code,
+          partner_code: r.partnerCode || r.partner_code,
+          reason: r.reason || '',
+          status: r.status || 'pending',
+          createdAt: r.createdAt || r.created_at,
+          created_at: r.createdAt || r.created_at
+        })).filter(r => (r.status || '').toLowerCase() === 'pending');
+        setDeboardRequests(clean);
+      })
+      .catch(err => console.error('Error fetching deboard requests:', err));
 
     if (activeTab === 'payouts') {
       fetch(`${apiHost}/api/admin/payouts`, { headers: getHeaders() })
@@ -1407,6 +1539,104 @@ export default function App() {
     }
   };
 
+  // Deboard Seller / Merchant Handlers
+  const handleDeboardSeller = (seller) => {
+    setSellerToDeboard(seller);
+  };
+
+  const confirmDeboardSeller = async () => {
+    if (!sellerToDeboard) return;
+    const sellerId = sellerToDeboard.id || sellerToDeboard._id || sellerToDeboard.sellerId;
+    setActionLoading(true);
+    try {
+      const res = await fetch(`${apiHost}/api/admin/sellers/${sellerId}`, {
+        method: 'DELETE',
+        headers: getHeaders()
+      });
+      const data = await res.json();
+      if (res.ok) {
+        alert(`✅ Merchant "${sellerToDeboard.name || sellerToDeboard.email}" has been successfully deboarded!\nTheir access to the 777 Seller App has been permanently revoked.`);
+        // Remove from local users list
+        setUsers(prev => prev.filter(u => String(u.id || u._id) !== String(sellerId)));
+        // Close dossier modal if viewing this merchant
+        if (selectedMerchantForTrades && String(selectedMerchantForTrades.id || selectedMerchantForTrades._id || selectedMerchantForTrades.sellerId) === String(sellerId)) {
+          setSelectedMerchantForTrades(null);
+        }
+        setSellerToDeboard(null);
+        setRefreshTrigger(p => p + 1);
+      } else {
+        alert(data.error || 'Failed to deboard seller.');
+      }
+    } catch (err) {
+      alert(`Network error: ${err.message}`);
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  // Partner Merchant Deboard Handlers
+  const handleApproveDeboardRequest = async (request) => {
+    if (!request || !request.id) return;
+    const reqId = request.id;
+    const merchantDisplayName = request.merchantName || request.merchantEmail || request.merchantId;
+    if (!window.confirm(`Are you sure you want to APPROVE the deboard request for "${merchantDisplayName}"?\n\nThis will immediately deboard the merchant and revoke their Seller App access.`)) {
+      return;
+    }
+
+    setDeboardResolvingId(reqId);
+    try {
+      const res = await fetch(`${apiHost}/api/admin/merchants/deboard-requests/${reqId}/approve`, {
+        method: 'POST',
+        headers: getHeaders()
+      });
+      const data = await res.json();
+      if (res.ok) {
+        alert(`✅ Deboard request approved! Merchant "${merchantDisplayName}" has been deboarded.`);
+        const targetMerchantId = request.merchantId || request.merchant_id;
+        setDeboardRequests(prev => prev.filter(r => r.id !== reqId));
+        setUsers(prev => prev.filter(u => String(u.id || u._id) !== String(targetMerchantId)));
+        if (selectedMerchantForTrades && String(selectedMerchantForTrades.id || selectedMerchantForTrades._id || selectedMerchantForTrades.sellerId) === String(targetMerchantId)) {
+          setSelectedMerchantForTrades(null);
+        }
+        setRefreshTrigger(p => p + 1);
+      } else {
+        alert(data.error || 'Failed to approve deboard request.');
+      }
+    } catch (err) {
+      alert(`Network error: ${err.message}`);
+    } finally {
+      setDeboardResolvingId(null);
+    }
+  };
+
+  const handleRejectDeboardRequest = async (request) => {
+    if (!request || !request.id) return;
+    const reqId = request.id;
+    if (!window.confirm(`Dismiss / Reject this deboard request for "${request.merchantName || request.merchantEmail}"?`)) {
+      return;
+    }
+
+    setDeboardResolvingId(reqId);
+    try {
+      const res = await fetch(`${apiHost}/api/admin/merchants/deboard-requests/${reqId}/reject`, {
+        method: 'POST',
+        headers: getHeaders()
+      });
+      const data = await res.json();
+      if (res.ok) {
+        alert('Deboard request dismissed.');
+        setDeboardRequests(prev => prev.filter(r => r.id !== reqId));
+        setRefreshTrigger(p => p + 1);
+      } else {
+        alert(data.error || 'Failed to reject deboard request.');
+      }
+    } catch (err) {
+      alert(`Network error: ${err.message}`);
+    } finally {
+      setDeboardResolvingId(null);
+    }
+  };
+
   // Handle Commission Payout Settlement & Period Reset
   const handleConfirmSettlement = async () => {
     if (!settleModalAgent) return;
@@ -1424,6 +1654,48 @@ export default function App() {
       if (res.ok && data.success) {
         setSettleSuccessMsg(data.message || 'Settlement successfully completed! Current commission balance has been reset to ₹0.00.');
         setRefreshTrigger(p => p + 1);
+        const settledTimestamp = data.settledAt || new Date().toISOString();
+
+        // Optimistically update agents list so volume and commission reset to 0 immediately
+        setAgents(prev => prev.map(a => {
+          if (String(a.id || a._id) === String(agentId)) {
+            return {
+              ...a,
+              totalEarned: 0,
+              totalEarnedInr: 0,
+              totalCommissionUsdt: 0,
+              weeklyVolumeUsdt: 0,
+              currentPeriodVolumeUsdt: 0,
+              lastSettledAt: settledTimestamp
+            };
+          }
+          return a;
+        }));
+
+        // Optimistically update deposits so settled volume is deducted immediately from Live OTC Volume
+        setDeposits(prev => prev.map(d => {
+          const matchPartner = String(d.partnerId || d.partner_id || '') === String(agentId);
+          const userId = String(d.userId || d.user_id || (typeof d.userId === 'object' ? d.userId?.id || d.userId?._id : '') || '');
+          const seller = users.find(u => String(u.id || u._id) === userId);
+          const matchSeller = seller && (
+            String(seller.referredByAgentId || seller.referred_by_agent_id || '') === String(agentId) ||
+            (settleModalAgent?.referralCode && seller.referralCode && settleModalAgent.referralCode.toUpperCase() === seller.referralCode.toUpperCase())
+          );
+          if (matchPartner || matchSeller) {
+            const dTime = new Date(d.createdAt || d.created_at || 0).getTime();
+            if (dTime <= new Date(settledTimestamp).getTime()) {
+              return {
+                ...d,
+                isSettled: true,
+                is_settled: true,
+                settledAt: settledTimestamp,
+                settled_at: settledTimestamp
+              };
+            }
+          }
+          return d;
+        }));
+
         setTimeout(() => {
           setSettleModalAgent(null);
           setSettleSuccessMsg('');
@@ -1434,7 +1706,9 @@ export default function App() {
               totalEarned: 0,
               totalEarnedInr: 0,
               totalCommissionUsdt: 0,
-              lastSettledAt: data.settledAt
+              weeklyVolumeUsdt: 0,
+              currentPeriodVolumeUsdt: 0,
+              lastSettledAt: settledTimestamp
             }) : null);
           }
         }, 1600);
@@ -1506,6 +1780,49 @@ export default function App() {
       if (res.ok && data.success) {
         setBulkSettleSuccessMsg(data.message || `Successfully settled ${data.count} partner agents! Current balance reset to ₹0.00.`);
         setRefreshTrigger(p => p + 1);
+        const settledTimestamp = new Date().toISOString();
+
+        // Optimistically update agents array immediately
+        setAgents(prev => prev.map(a => {
+          if (agentIds.includes(getAgentIdKey(a))) {
+            return {
+              ...a,
+              totalEarned: 0,
+              totalEarnedInr: 0,
+              totalCommissionUsdt: 0,
+              weeklyVolumeUsdt: 0,
+              currentPeriodVolumeUsdt: 0,
+              lastSettledAt: settledTimestamp
+            };
+          }
+          return a;
+        }));
+
+        // Optimistically update deposits so settled volume is deducted immediately from Live OTC Volume
+        setDeposits(prev => prev.map(d => {
+          const partnerId = String(d.partnerId || d.partner_id || '');
+          const userId = String(d.userId || d.user_id || (typeof d.userId === 'object' ? d.userId?.id || d.userId?._id : '') || '');
+          const seller = users.find(u => String(u.id || u._id) === userId);
+          const refId = String(seller?.referredByAgentId || seller?.referred_by_agent_id || '');
+          const matchAgentByRef = eligibleAgents.some(a => 
+            (refId && String(a.id || a._id) === refId) ||
+            (a.referralCode && seller?.referralCode && a.referralCode.toUpperCase() === seller.referralCode.toUpperCase())
+          );
+          if (agentIds.includes(partnerId) || matchAgentByRef) {
+            const dTime = new Date(d.createdAt || d.created_at || 0).getTime();
+            if (dTime <= new Date(settledTimestamp).getTime()) {
+              return {
+                ...d,
+                isSettled: true,
+                is_settled: true,
+                settledAt: settledTimestamp,
+                settled_at: settledTimestamp
+              };
+            }
+          }
+          return d;
+        }));
+
         setTimeout(() => {
           setShowBulkSettleModal(false);
           setBulkSettleSuccessMsg('');
@@ -2084,21 +2401,21 @@ export default function App() {
             </li>
 
             <li className="menu-item">
-              <button className={`menu-button ${activeTab === 'merchants' ? 'active' : ''}`} onClick={() => setActiveTab('merchants')}>
+              <button className={`menu-button ${activeTab === 'merchants' ? 'active' : ''}`} onClick={handleOpenMerchantsTab}>
                 <span className="menu-icon"><Store size={18} /></span> Onboarded Merchants
-                {cleanSellersCount > 0 && (
-                  <span style={{
-                    marginLeft: 'auto',
-                    background: 'rgba(6, 182, 212, 0.15)',
-                    color: 'var(--accent-cyan)',
-                    padding: '0.12rem 0.5rem',
-                    borderRadius: '99px',
-                    fontSize: '0.7rem',
-                    fontWeight: '800',
-                    border: '1px solid rgba(6, 182, 212, 0.3)'
-                  }}>
-                    {cleanSellersCount}
-                  </span>
+                {hasNewUnseenSeller && activeTab !== 'merchants' && (
+                  <span
+                    title="New merchant registered"
+                    style={{
+                      marginLeft: 'auto',
+                      width: '8px',
+                      height: '8px',
+                      borderRadius: '50%',
+                      background: '#ef4444',
+                      boxShadow: '0 0 10px rgba(239, 68, 68, 0.95), 0 0 18px rgba(239, 68, 68, 0.6)',
+                      display: 'inline-block'
+                    }}
+                  />
                 )}
               </button>
             </li>
@@ -2204,7 +2521,7 @@ export default function App() {
             <section className="metrics-grid">
               <div className="metric-card">
                 <div>
-                  <p className="metric-label">Total OTC Volume</p>
+                  <p className="metric-label">Live OTC Volume</p>
                   <h3 className="metric-value">
                     ${liveOtcVolume.toLocaleString()}{' '}
                     <span style={{ fontSize: '0.85rem', color: 'var(--accent-cyan)', fontWeight: 600 }}>USDT</span>
@@ -2217,20 +2534,20 @@ export default function App() {
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  background: 'linear-gradient(135deg, rgba(38, 161, 123, 0.18), rgba(6, 182, 212, 0.12))',
+                  background: 'linear-gradient(135deg, rgba(38, 161, 123, 0.22), rgba(6, 182, 212, 0.15))',
                   border: '1px solid rgba(38, 161, 123, 0.45)',
                   overflow: 'hidden',
-                  padding: 0,
+                  padding: '4px',
+                  borderRadius: '12px'
                 }}>
                   <img
-                    src="/usdt-mark.svg"
+                    src={usdtLogo}
                     alt="USDT"
                     style={{
                       width: '100%',
                       height: '100%',
                       objectFit: 'contain',
-                      display: 'block',
-                      padding: '6px'
+                      display: 'block'
                     }}
                   />
                 </div>
@@ -2981,6 +3298,68 @@ export default function App() {
 
           return (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+              {/* Partner Deboard Requests Alert Banner */}
+              {deboardRequests && deboardRequests.length > 0 && (
+                <div style={{
+                  background: 'linear-gradient(135deg, rgba(239, 68, 68, 0.15) 0%, rgba(220, 38, 38, 0.08) 100%)',
+                  border: '1px solid rgba(239, 68, 68, 0.4)',
+                  borderRadius: '12px',
+                  padding: '1rem 1.25rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: '1rem',
+                  boxShadow: '0 4px 16px rgba(239, 68, 68, 0.12)'
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
+                    <div style={{
+                      width: '40px',
+                      height: '40px',
+                      borderRadius: '10px',
+                      background: 'rgba(239, 68, 68, 0.2)',
+                      color: '#f87171',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      fontSize: '1.25rem',
+                      flexShrink: 0
+                    }}>
+                      ⚠️
+                    </div>
+                    <div>
+                      <div style={{ fontWeight: 800, color: '#f87171', fontSize: '0.98rem' }}>
+                        {deboardRequests.length} Partner Merchant Deboard {deboardRequests.length === 1 ? 'Request' : 'Requests'} Pending
+                      </div>
+                      <div style={{ color: 'var(--text-muted)', fontSize: '0.82rem', marginTop: '2px' }}>
+                        Partner agents have submitted requests to deboard merchant(s). Review reasons and approve or dismiss.
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{
+                      background: 'linear-gradient(135deg, #ef4444 0%, #dc2626 100%)',
+                      color: 'white',
+                      border: 'none',
+                      padding: '0.6rem 1.3rem',
+                      borderRadius: '8px',
+                      fontWeight: 700,
+                      fontSize: '0.85rem',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.5rem',
+                      boxShadow: '0 4px 14px rgba(239, 68, 68, 0.35)'
+                    }}
+                    onClick={() => setShowDeboardRequestsModal(true)}
+                  >
+                    Review Deboard Requests ({deboardRequests.length})
+                  </button>
+                </div>
+              )}
+
               {/* Top KPI Metrics Cards for Merchants */}
               <div className="metrics-grid">
                 <div className="metric-card">
@@ -3051,24 +3430,31 @@ export default function App() {
               </div>
 
               {/* Main Directory Table Container */}
-              <div className="dashboard-card" style={{ padding: '1.5rem', width: '100%', maxWidth: '100%', boxSizing: 'border-box' }}>
+              <div className="dashboard-card" style={{ padding: 0, overflow: 'hidden' }}>
                 {/* Header & Controls Toolbar */}
-                <div className="card-header" style={{ marginBottom: '1.25rem', flexWrap: 'wrap', gap: '1rem' }}>
+                <div style={{
+                  padding: '1.25rem 1.5rem',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '1rem',
+                  borderBottom: '1px solid var(--border-color)'
+                }}>
                   <div>
-                    <h3 className="card-title">
+                    <h3 className="card-title" style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', margin: 0 }}>
                       <Store size={20} style={{ color: 'var(--accent-cyan)' }} />
                       Verified Merchants & Sellers Directory
+                      <span className="badge badge-verified" style={{ fontSize: '0.72rem', padding: '0.15rem 0.55rem' }}>
+                        {filteredMerchants.length} Active
+                      </span>
                     </h3>
-                    <p style={{ color: 'var(--text-muted)', fontSize: '0.82rem', marginTop: '0.25rem' }}>
-                      Search, track trading turnover, payout bank details, and referring affiliate partners
+                    <p style={{ color: 'var(--text-muted)', fontSize: '0.82rem', marginTop: '0.25rem', marginBottom: 0 }}>
+                      Manage OTC merchants, trading turnover volume, referring affiliate agents, and payout bank accounts
                     </p>
                   </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-                    <span className="badge badge-verified">
-                      {filteredMerchants.length} of {totalMerchantsCount} Merchants
-                    </span>
-
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
                     <button
                       type="button"
                       className="btn btn-primary btn-sm"
@@ -3076,120 +3462,223 @@ export default function App() {
                       style={{
                         display: 'inline-flex',
                         alignItems: 'center',
-                        gap: '0.4rem',
+                        gap: '0.45rem',
+                        padding: '0.5rem 1rem',
                         background: 'linear-gradient(135deg, #06b6d4, #2563eb)',
                         border: 'none',
                         color: '#ffffff',
                         fontWeight: 700,
-                        padding: '0.45rem 0.95rem'
+                        boxShadow: '0 2px 10px rgba(6, 182, 212, 0.35)'
                       }}
                       title="Export printable statement containing all filtered merchants"
                     >
-                      <Printer size={14} /> Export PDF ({filteredMerchants.length})
+                      <Printer size={15} /> Export PDF ({filteredMerchants.length})
                     </button>
 
                     <button
                       onClick={() => setRefreshTrigger(prev => prev + 1)}
                       className="btn btn-secondary btn-sm"
-                      style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', padding: '0.5rem 0.9rem' }}
                       title="Refresh Merchant List"
                     >
-                      <RefreshCw size={13} /> Refresh
+                      <RefreshCw size={14} /> Refresh
                     </button>
                   </div>
                 </div>
 
-                {/* Filter & Search Bar */}
+                {/* Integrated Search & Filter Toolbar */}
                 <div style={{
+                  padding: '0.85rem 1.5rem',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
-                  gap: '0.75rem',
-                  marginBottom: '1.25rem',
+                  gap: '1rem',
                   flexWrap: 'wrap',
-                  background: 'var(--bg-card)',
-                  padding: '0.85rem 1rem',
-                  borderRadius: '12px',
-                  border: '1px solid var(--border-color)'
+                  background: 'var(--bg-card-hover)',
+                  borderBottom: '1px solid var(--border-color)'
                 }}>
-                  {/* Search Input */}
-                  <div style={{ position: 'relative', flex: '1 1 280px', minWidth: '220px' }}>
-                    <Search size={15} style={{ position: 'absolute', left: '0.85rem', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+                  {/* Left: Search Input Field */}
+                  <div style={{ position: 'relative', flex: '1 1 240px', minWidth: '220px', maxWidth: '380px' }}>
+                    <span style={{ position: 'absolute', left: '0.9rem', top: '50%', transform: 'translateY(-50%)', opacity: 0.75, pointerEvents: 'none', display: 'flex' }}>
+                      <Search size={15} style={{ color: 'var(--accent-cyan)' }} />
+                    </span>
                     <input
                       type="text"
-                      className="form-control"
-                      placeholder="Search by #Seq, Name, Email, Phone, Partner, Bank A/C..."
+                      className="form-input"
+                      placeholder="Search #Seq, name, email, phone, UPI, partner..."
                       value={merchantSearchQuery}
                       onChange={(e) => setMerchantSearchQuery(e.target.value)}
-                      style={{ paddingLeft: '2.4rem', fontSize: '0.85rem', height: '38px', borderRadius: '8px' }}
+                      style={{
+                        paddingLeft: '2.5rem',
+                        paddingRight: merchantSearchQuery ? '2.25rem' : '0.85rem',
+                        paddingTop: '0.48rem',
+                        paddingBottom: '0.48rem',
+                        width: '100%',
+                        borderRadius: '8px',
+                        fontSize: '0.82rem'
+                      }}
                     />
                     {merchantSearchQuery && (
                       <button
                         type="button"
                         onClick={() => setMerchantSearchQuery('')}
-                        style={{ position: 'absolute', right: '0.75rem', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: '12px' }}
+                        style={{
+                          position: 'absolute',
+                          right: '0.65rem',
+                          top: '50%',
+                          transform: 'translateY(-50%)',
+                          background: 'rgba(148, 163, 184, 0.2)',
+                          border: 'none',
+                          color: 'var(--text-color)',
+                          borderRadius: '50%',
+                          width: '20px',
+                          height: '20px',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontSize: '0.7rem'
+                        }}
+                        title="Clear search"
                       >
                         ✕
                       </button>
                     )}
                   </div>
 
-                  {/* Controls: Sorting Dropdown */}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', background: 'var(--bg-primary)', padding: '0.2rem 0.6rem', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
-                      <ArrowUpDown size={14} style={{ color: 'var(--accent-cyan)' }} />
-                      <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>Sort:</span>
+                  {/* Center: Bank Account Status Pill Filters */}
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      onClick={() => setMerchantBankFilter('all')}
+                      style={{
+                        padding: '0.42rem 0.85rem',
+                        borderRadius: '8px',
+                        border: '1px solid ' + (merchantBankFilter === 'all' ? 'var(--accent-cyan)' : 'var(--border-color)'),
+                        background: merchantBankFilter === 'all' ? 'rgba(6, 182, 212, 0.15)' : 'transparent',
+                        color: merchantBankFilter === 'all' ? 'var(--accent-cyan)' : 'var(--text-muted)',
+                        fontWeight: '700',
+                        fontSize: '0.78rem',
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.35rem',
+                        transition: 'var(--transition-smooth)'
+                      }}
+                    >
+                      <CreditCard size={13} /> All Accounts ({totalMerchantsCount})
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setMerchantBankFilter('has_bank')}
+                      style={{
+                        padding: '0.42rem 0.85rem',
+                        borderRadius: '8px',
+                        border: '1px solid ' + (merchantBankFilter === 'has_bank' ? 'var(--color-success)' : 'var(--border-color)'),
+                        background: merchantBankFilter === 'has_bank' ? 'var(--color-success-bg)' : 'transparent',
+                        color: merchantBankFilter === 'has_bank' ? 'var(--color-success)' : 'var(--text-muted)',
+                        fontWeight: '700',
+                        fontSize: '0.78rem',
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.35rem',
+                        transition: 'var(--transition-smooth)'
+                      }}
+                    >
+                      <CheckCircle2 size={13} /> Bank Linked ({totalWithBankCount})
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setMerchantBankFilter('no_bank')}
+                      style={{
+                        padding: '0.42rem 0.85rem',
+                        borderRadius: '8px',
+                        border: '1px solid ' + (merchantBankFilter === 'no_bank' ? 'var(--color-warning)' : 'var(--border-color)'),
+                        background: merchantBankFilter === 'no_bank' ? 'var(--color-warning-bg)' : 'transparent',
+                        color: merchantBankFilter === 'no_bank' ? 'var(--color-warning)' : 'var(--text-muted)',
+                        fontWeight: '700',
+                        fontSize: '0.78rem',
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.35rem',
+                        transition: 'var(--transition-smooth)'
+                      }}
+                    >
+                      <AlertTriangle size={13} /> Missing Bank ({totalMerchantsCount - totalWithBankCount})
+                    </button>
+                  </div>
+
+                  {/* Right: Referring Sources & Sorting Dropdowns */}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
+                    {/* All Referring Sources Filter */}
+                    <div style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
+                      <Users size={14} style={{ position: 'absolute', left: '0.75rem', color: 'var(--accent-purple)', pointerEvents: 'none', zIndex: 1 }} />
                       <select
-                        value={merchantSortBy}
-                        onChange={(e) => setMerchantSortBy(e.target.value)}
+                        value={merchantAgentFilter}
+                        onChange={(e) => setMerchantAgentFilter(e.target.value)}
+                        className="form-input"
                         style={{
-                          background: 'transparent',
-                          border: 'none',
-                          color: 'var(--text-color)',
-                          fontSize: '0.82rem',
-                          fontWeight: 600,
+                          paddingLeft: '2.1rem',
+                          paddingRight: '1rem',
+                          paddingTop: '0.42rem',
+                          paddingBottom: '0.42rem',
+                          fontSize: '0.78rem',
+                          borderRadius: '8px',
+                          fontWeight: '600',
+                          background: 'rgba(255, 255, 255, 0.04)',
+                          borderColor: merchantAgentFilter !== 'all' ? 'var(--accent-purple)' : 'var(--border-color)',
+                          color: merchantAgentFilter !== 'all' ? 'var(--accent-purple-light)' : 'var(--text-color)',
                           cursor: 'pointer',
-                          outline: 'none',
-                          padding: '0.25rem'
+                          minWidth: '175px',
+                          outline: 'none'
                         }}
                       >
-                        <option value="volume_desc" style={{ background: '#0f172a', color: '#fff' }}>💰 Highest Volume (सबसे ज्यादा)</option>
-                        <option value="volume_asc" style={{ background: '#0f172a', color: '#fff' }}>📉 Lowest Volume (सबसे कम)</option>
-                        <option value="tx_desc" style={{ background: '#0f172a', color: '#fff' }}>⚡ Most Transactions</option>
-                        <option value="date_desc" style={{ background: '#0f172a', color: '#fff' }}>📅 Joined: Newest First</option>
-                        <option value="date_asc" style={{ background: '#0f172a', color: '#fff' }}>📅 Joined: Oldest First</option>
-                        <option value="name_asc" style={{ background: '#0f172a', color: '#fff' }}>🔤 Name: A to Z</option>
-                        <option value="name_desc" style={{ background: '#0f172a', color: '#fff' }}>🔤 Name: Z to A</option>
+                        <option value="all" style={{ background: '#0b1120', color: '#fff' }}>👥 All Referring Sources</option>
+                        <option value="direct" style={{ background: '#0b1120', color: '#fff' }}>🌐 Direct Signups (Organic)</option>
+                        {agents.map(a => (
+                          <option key={a.id || a._id} value={String(a.id || a._id)} style={{ background: '#0b1120', color: '#fff' }}>
+                            Via: {a.name} ({a.referralCode || 'AGENT'})
+                          </option>
+                        ))}
                       </select>
                     </div>
 
-                    {/* Filter by Partner Agent */}
-                    <select
-                      value={merchantAgentFilter}
-                      onChange={(e) => setMerchantAgentFilter(e.target.value)}
-                      className="form-control"
-                      style={{ fontSize: '0.82rem', height: '38px', borderRadius: '8px', minWidth: '150px' }}
-                    >
-                      <option value="all">All Referring Sources</option>
-                      <option value="direct">Direct Signups (Organic)</option>
-                      {agents.map(a => (
-                        <option key={a.id || a._id} value={String(a.id || a._id)}>
-                          Via: {a.name} ({a.referralCode})
-                        </option>
-                      ))}
-                    </select>
-
-                    {/* Filter by Bank Account Status */}
-                    <select
-                      value={merchantBankFilter}
-                      onChange={(e) => setMerchantBankFilter(e.target.value)}
-                      className="form-control"
-                      style={{ fontSize: '0.82rem', height: '38px', borderRadius: '8px', minWidth: '130px' }}
-                    >
-                      <option value="all">All Bank Status</option>
-                      <option value="has_bank">✅ Bank / UPI Added</option>
-                      <option value="no_bank">⚠️ Missing Bank Details</option>
-                    </select>
+                    {/* Sorting Dropdown */}
+                    <div style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
+                      <ArrowUpDown size={14} style={{ position: 'absolute', left: '0.75rem', color: 'var(--accent-cyan)', pointerEvents: 'none', zIndex: 1 }} />
+                      <select
+                        value={merchantSortBy}
+                        onChange={(e) => setMerchantSortBy(e.target.value)}
+                        className="form-input"
+                        style={{
+                          paddingLeft: '2.1rem',
+                          paddingRight: '1rem',
+                          paddingTop: '0.42rem',
+                          paddingBottom: '0.42rem',
+                          fontSize: '0.78rem',
+                          borderRadius: '8px',
+                          fontWeight: '600',
+                          background: 'rgba(255, 255, 255, 0.04)',
+                          borderColor: merchantSortBy !== 'date_desc' ? 'var(--accent-cyan)' : 'var(--border-color)',
+                          color: 'var(--text-color)',
+                          cursor: 'pointer',
+                          minWidth: '175px',
+                          outline: 'none'
+                        }}
+                      >
+                        <option value="volume_desc" style={{ background: '#0b1120', color: '#fff' }}>💰 Highest Volume (सबसे ज्यादा)</option>
+                        <option value="volume_asc" style={{ background: '#0b1120', color: '#fff' }}>📉 Lowest Volume (सबसे कम)</option>
+                        <option value="tx_desc" style={{ background: '#0b1120', color: '#fff' }}>⚡ Most Transactions</option>
+                        <option value="date_desc" style={{ background: '#0b1120', color: '#fff' }}>📅 Joined: Newest First</option>
+                        <option value="date_asc" style={{ background: '#0b1120', color: '#fff' }}>📅 Joined: Oldest First</option>
+                        <option value="name_asc" style={{ background: '#0b1120', color: '#fff' }}>🔤 Name: A to Z</option>
+                        <option value="name_desc" style={{ background: '#0b1120', color: '#fff' }}>🔤 Name: Z to A</option>
+                      </select>
+                    </div>
 
                     {(merchantSearchQuery || merchantSortBy !== 'date_desc' || merchantAgentFilter !== 'all' || merchantBankFilter !== 'all') && (
                       <button
@@ -3201,25 +3690,25 @@ export default function App() {
                           setMerchantAgentFilter('all');
                           setMerchantBankFilter('all');
                         }}
-                        style={{ padding: '0.4rem 0.75rem', fontSize: '0.78rem' }}
+                        style={{ padding: '0.42rem 0.75rem', fontSize: '0.78rem', borderRadius: '8px' }}
+                        title="Clear all filters"
                       >
-                        Reset Filters
+                        ✕ Reset
                       </button>
                     )}
                   </div>
                 </div>
 
                 {/* Merchants Table */}
-                <div className="table-responsive">
-                  <table className="data-table">
+                <div className="table-responsive fit-container">
+                  <table className="data-table fit-screen">
                     <thead>
                       <tr>
-                        <th style={{ width: '40px', textAlign: 'center' }}>#</th>
-                        <th>Merchant / Seller Details</th>
-                        <th>Referred By (Partner Agent)</th>
-                        <th>Trading Turnover (USDT & INR)</th>
-                        <th>Payout Account (Bank / UPI)</th>
-                        <th style={{ textAlign: 'right' }}>Actions</th>
+                        <th style={{ width: '45px', textAlign: 'center' }}>#</th>
+                        <th style={{ minWidth: '220px' }}>Merchant / Seller</th>
+                        <th style={{ minWidth: '200px' }}>Referring Partner</th>
+                        <th style={{ minWidth: '180px' }}>Trading Turnover</th>
+                        <th style={{ minWidth: '240px' }}>Payout Account (Bank / UPI)</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -3230,17 +3719,19 @@ export default function App() {
                         return (
                           <tr
                             key={m.sellerId}
-                            style={{ transition: 'var(--transition-smooth)' }}
+                            onClick={() => setSelectedMerchantForTrades(m)}
+                            style={{ cursor: 'pointer', transition: 'var(--transition-smooth)' }}
+                            title="Click anywhere to view complete merchant details, bank info, and trades"
                           >
                             {/* Sequence Number */}
                             <td style={{ textAlign: 'center' }}>
                               <span style={{
                                 fontFamily: 'var(--font-mono)',
-                                fontSize: '0.78rem',
+                                fontSize: '0.75rem',
                                 fontWeight: '700',
                                 color: 'var(--text-muted)',
                                 background: 'rgba(255, 255, 255, 0.04)',
-                                padding: '0.15rem 0.45rem',
+                                padding: '0.2rem 0.5rem',
                                 borderRadius: '6px',
                                 border: '1px solid var(--border-color)'
                               }}>
@@ -3248,37 +3739,93 @@ export default function App() {
                               </span>
                             </td>
 
-                            {/* Merchant Details */}
+                            {/* Merchant Details with Clickable SELLER Button */}
                             <td>
                               <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                                <div style={{
-                                  width: '38px',
-                                  height: '38px',
-                                  borderRadius: '10px',
-                                  background: 'linear-gradient(135deg, rgba(6, 182, 212, 0.2), rgba(37, 99, 235, 0.2))',
-                                  color: 'var(--accent-cyan)',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  fontWeight: '800',
-                                  fontSize: '0.95rem',
-                                  border: '1px solid rgba(6, 182, 212, 0.35)',
-                                  flexShrink: 0
-                                }}>
+                                <div 
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setSelectedMerchantForTrades(m);
+                                  }}
+                                  style={{
+                                    width: '36px',
+                                    height: '36px',
+                                    borderRadius: '10px',
+                                    background: 'linear-gradient(135deg, rgba(6, 182, 212, 0.2), rgba(37, 99, 235, 0.2))',
+                                    color: 'var(--accent-cyan)',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    fontWeight: '800',
+                                    fontSize: '0.95rem',
+                                    border: '1px solid rgba(6, 182, 212, 0.35)',
+                                    flexShrink: 0,
+                                    cursor: 'pointer'
+                                  }}
+                                  title="Click to view full merchant dossier"
+                                >
                                   {initial}
                                 </div>
                                 <div>
-                                  <div style={{ fontWeight: '700', fontSize: '0.92rem', color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                                    {m.name || 'Merchant'}
-                                    <span style={{ fontSize: '0.65rem', padding: '0.1rem 0.4rem', borderRadius: '4px', background: 'rgba(16, 185, 129, 0.12)', color: 'var(--color-success)', border: '1px solid rgba(16, 185, 129, 0.25)', fontWeight: 700 }}>
-                                      SELLER
+                                  <div style={{ fontWeight: '700', fontSize: '0.92rem', color: 'var(--text-color)', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                                    <span 
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setSelectedMerchantForTrades(m);
+                                      }}
+                                      style={{ cursor: 'pointer' }}
+                                      title="Click to view full merchant dossier"
+                                    >
+                                      {m.name || 'Merchant'}
                                     </span>
+
+                                    {deboardRequests.some(r => String(r.merchantId || r.merchant_id) === String(m.sellerId || m.id || m._id)) && (
+                                      <span 
+                                        className="badge" 
+                                        style={{ background: 'rgba(239, 68, 68, 0.2)', color: '#f87171', border: '1px solid rgba(239, 68, 68, 0.4)', fontSize: '0.68rem', padding: '0.12rem 0.45rem', borderRadius: '4px', cursor: 'pointer' }}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setShowDeboardRequestsModal(true);
+                                        }}
+                                        title="Partner has requested deboarding for this merchant. Click to review."
+                                      >
+                                        ⚠️ Deboard Requested
+                                      </span>
+                                    )}
+
+                                    {/* Clickable SELLER Button that opens full details */}
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setSelectedMerchantForTrades(m);
+                                      }}
+                                      className="badge badge-verified"
+                                      style={{
+                                        fontSize: '0.66rem',
+                                        padding: '0.14rem 0.55rem',
+                                        cursor: 'pointer',
+                                        border: '1px solid rgba(16, 185, 129, 0.45)',
+                                        background: 'rgba(16, 185, 129, 0.18)',
+                                        color: '#34d399',
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '0.25rem',
+                                        fontWeight: 800,
+                                        transition: 'all 0.2s ease',
+                                        boxShadow: '0 0 10px rgba(16, 185, 129, 0.2)'
+                                      }}
+                                      title="Click to open complete merchant profile, bank details & trade history"
+                                    >
+                                      SELLER
+                                    </button>
                                   </div>
-                                  <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '2px' }}>
-                                    {m.email} {m.phone ? `• 📞 ${m.phone}` : ''}
+                                  <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '2px', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                                    <span>{m.email}</span>
+                                    {m.phone && <span style={{ color: 'var(--text-dimmed)' }}>• {m.phone}</span>}
                                   </div>
-                                  <div style={{ fontSize: '0.68rem', color: 'var(--text-dimmed)', marginTop: '2px' }}>
-                                    Joined: {joinedStr}
+                                  <div style={{ fontSize: '0.68rem', color: 'var(--text-dimmed)', marginTop: '2px', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                                    <Clock size={11} style={{ opacity: 0.7 }} /> Joined: {joinedStr}
                                   </div>
                                 </div>
                               </div>
@@ -3287,49 +3834,81 @@ export default function App() {
                             {/* Referred By / Under Whom */}
                             <td>
                               {m.matchedAgent ? (
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
-                                  <div style={{ fontWeight: '700', fontSize: '0.86rem', color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                                    <Users size={13} style={{ color: 'var(--accent-purple)' }} />
-                                    {m.matchedAgent.name}
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                                  <div style={{
+                                    width: '32px',
+                                    height: '32px',
+                                    borderRadius: '8px',
+                                    background: 'rgba(139, 92, 246, 0.15)',
+                                    color: 'var(--accent-purple-light)',
+                                    border: '1px solid rgba(139, 92, 246, 0.3)',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    fontWeight: 'bold',
+                                    fontSize: '0.82rem',
+                                    flexShrink: 0
+                                  }}>
+                                    {m.matchedAgent.name.charAt(0).toUpperCase()}
                                   </div>
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                                    <span style={{
-                                      fontFamily: 'var(--font-mono)',
-                                      color: 'var(--accent-purple-light)',
-                                      fontSize: '0.72rem',
-                                      background: 'rgba(139, 92, 246, 0.12)',
-                                      padding: '0.1rem 0.45rem',
-                                      borderRadius: '4px',
-                                      fontWeight: 700,
-                                      border: '1px solid rgba(139, 92, 246, 0.3)'
-                                    }}>
-                                      {m.matchedAgent.referralCode || 'AGENT'}
-                                    </span>
-                                    {m.matchedAgent.phone && (
-                                      <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
-                                        {m.matchedAgent.phone}
+                                  <div style={{ minWidth: 0 }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                                      <span style={{ fontWeight: '700', fontSize: '0.86rem', color: 'var(--text-color)' }}>
+                                        {m.matchedAgent.name}
                                       </span>
-                                    )}
+                                      <span style={{
+                                        fontFamily: 'var(--font-mono)',
+                                        fontSize: '0.68rem',
+                                        fontWeight: '700',
+                                        color: 'var(--accent-purple-light)',
+                                        background: 'rgba(139, 92, 246, 0.12)',
+                                        padding: '0.08rem 0.4rem',
+                                        borderRadius: '4px',
+                                        border: '1px solid rgba(139, 92, 246, 0.25)',
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '0.2rem'
+                                      }}>
+                                        {m.matchedAgent.referralCode || 'AGENT'}
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            copyToClipboard(m.matchedAgent.referralCode || 'AGENT', `ref-${m.sellerId}`);
+                                          }}
+                                          style={{ background: 'none', border: 'none', color: copiedText === `ref-${m.sellerId}` ? 'var(--color-success)' : 'inherit', cursor: 'pointer', padding: 0, display: 'inline-flex' }}
+                                          title="Copy referral code"
+                                        >
+                                          {copiedText === `ref-${m.sellerId}` ? <Check size={10} /> : <Copy size={10} />}
+                                        </button>
+                                      </span>
+                                    </div>
+                                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+                                      {m.matchedAgent.phone || m.matchedAgent.email || 'Partner Agent'}
+                                    </div>
                                   </div>
                                 </div>
                               ) : m.referredByAgentId ? (
-                                <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--accent-purple)', fontSize: '0.76rem', background: 'rgba(139, 92, 246, 0.1)', padding: '0.15rem 0.5rem', borderRadius: '4px', fontWeight: 700, border: '1px solid rgba(139, 92, 246, 0.25)' }}>
-                                  Ref: {String(m.referredByAgentId).slice(-6)}
-                                </span>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                                  <Users size={14} style={{ color: 'var(--accent-purple)' }} />
+                                  <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--accent-purple-light)', fontSize: '0.74rem', background: 'rgba(139, 92, 246, 0.12)', padding: '0.12rem 0.45rem', borderRadius: '4px', fontWeight: 700, border: '1px solid rgba(139, 92, 246, 0.25)' }}>
+                                    REF: {String(m.referredByAgentId).slice(-6)}
+                                  </span>
+                                </div>
                               ) : (
                                 <span style={{
-                                  fontSize: '0.76rem',
-                                  color: 'var(--text-muted)',
-                                  background: 'rgba(255, 255, 255, 0.04)',
-                                  padding: '0.2rem 0.55rem',
-                                  borderRadius: '6px',
-                                  border: '1px solid var(--border-color)',
-                                  fontStyle: 'italic',
                                   display: 'inline-flex',
                                   alignItems: 'center',
-                                  gap: '0.3rem'
+                                  gap: '0.35rem',
+                                  fontSize: '0.72rem',
+                                  fontWeight: '600',
+                                  color: 'var(--text-muted)',
+                                  background: 'rgba(255, 255, 255, 0.04)',
+                                  padding: '0.25rem 0.65rem',
+                                  borderRadius: '6px',
+                                  border: '1px solid var(--border-color)'
                                 }}>
-                                  Direct Signup (Organic)
+                                  <Globe size={12} style={{ color: 'var(--text-dimmed)' }} /> Direct (Organic Signup)
                                 </span>
                               )}
                             </td>
@@ -3337,10 +3916,10 @@ export default function App() {
                             {/* Turnover & Activity */}
                             <td>
                               <div>
-                                <div style={{ fontSize: '1rem', fontWeight: '800', color: m.volumeUsdt > 0 ? 'var(--accent-cyan)' : 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                                <div style={{ fontSize: '0.98rem', fontWeight: '800', color: m.volumeUsdt > 0 ? 'var(--accent-cyan)' : 'var(--text-muted)', whiteSpace: 'nowrap' }}>
                                   ${m.volumeUsdt.toLocaleString()} <span style={{ fontSize: '0.75rem', fontWeight: 600 }}>USDT</span>
                                 </div>
-                                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600, marginTop: '2px' }}>
+                                <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', fontWeight: 600, marginTop: '2px' }}>
                                   ≈ ₹{m.volumeInr.toLocaleString('en-IN', { maximumFractionDigits: 0 })} INR
                                 </div>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', marginTop: '0.35rem', flexWrap: 'wrap' }}>
@@ -3353,7 +3932,7 @@ export default function App() {
                                     color: m.txCount > 0 ? 'var(--accent-cyan)' : 'var(--text-dimmed)',
                                     border: '1px solid rgba(6, 182, 212, 0.25)'
                                   }}>
-                                    {m.txCount} Total Trades
+                                    {m.txCount} Trades
                                   </span>
                                   {m.approvedTxs.length > 0 && (
                                     <span style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--color-success)' }}>
@@ -3374,89 +3953,49 @@ export default function App() {
                               {m.hasBank ? (
                                 <div style={{
                                   background: 'rgba(255, 255, 255, 0.02)',
-                                  padding: '0.45rem 0.65rem',
+                                  padding: '0.5rem 0.75rem',
                                   borderRadius: '8px',
                                   border: '1px solid var(--border-color)',
                                   fontSize: '0.78rem',
-                                  maxWidth: '220px'
+                                  maxWidth: '260px'
                                 }}>
                                   {m.resolvedBank.bankName && (
-                                    <div style={{ fontWeight: '700', color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
-                                      <Building2 size={12} style={{ color: 'var(--accent-cyan)' }} />
-                                      {m.resolvedBank.bankName}
+                                    <div style={{ fontWeight: '700', color: 'var(--text-color)', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                                      <Building2 size={13} style={{ color: 'var(--accent-cyan)' }} />
+                                      <span>{m.resolvedBank.bankName}</span>
+                                      <span className="badge badge-verified" style={{ fontSize: '0.6rem', padding: '0.05rem 0.35rem', marginLeft: 'auto' }}>
+                                        ✓ Linked
+                                      </span>
                                     </div>
                                   )}
                                   {m.resolvedBank.accountNumber && (
-                                    <div style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-color)', marginTop: '2px', fontSize: '0.76rem' }}>
-                                      A/C: {m.resolvedBank.accountNumber}
-                                    </div>
-                                  )}
-                                  {m.resolvedBank.ifscCode && (
-                                    <div style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-muted)', fontSize: '0.7rem' }}>
-                                      IFSC: {m.resolvedBank.ifscCode}
+                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', marginTop: '3px' }}>
+                                      <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-color)', fontSize: '0.78rem', fontWeight: '600' }}>
+                                        A/C: {m.resolvedBank.accountNumber}
+                                      </span>
+                                      {m.resolvedBank.ifscCode && (
+                                        <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--accent-cyan)', fontSize: '0.68rem', background: 'rgba(6, 182, 212, 0.1)', padding: '0.05rem 0.35rem', borderRadius: '3px' }}>
+                                          {m.resolvedBank.ifscCode}
+                                        </span>
+                                      )}
                                     </div>
                                   )}
                                   {m.resolvedBank.upiId && (
-                                    <div style={{ color: 'var(--accent-cyan)', fontWeight: 600, fontSize: '0.74rem', marginTop: '2px' }}>
-                                      UPI: {m.resolvedBank.upiId}
+                                    <div style={{ color: 'var(--accent-cyan)', fontWeight: 600, fontSize: '0.74rem', marginTop: '2px', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                                      <CreditCard size={11} style={{ opacity: 0.8 }} /> UPI: {m.resolvedBank.upiId}
                                     </div>
                                   )}
                                   {m.resolvedBank.accountHolderName && (
-                                    <div style={{ fontSize: '0.68rem', color: 'var(--text-dimmed)', marginTop: '2px' }}>
+                                    <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginTop: '2px' }}>
                                       Holder: {m.resolvedBank.accountHolderName}
                                     </div>
                                   )}
                                 </div>
                               ) : (
-                                <span style={{
-                                  fontSize: '0.72rem',
-                                  color: 'var(--accent-gold)',
-                                  background: 'rgba(245, 158, 11, 0.1)',
-                                  padding: '0.2rem 0.5rem',
-                                  borderRadius: '6px',
-                                  border: '1px solid rgba(245, 158, 11, 0.25)',
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '0.3rem',
-                                  fontWeight: 600
-                                }}>
-                                  ⚠️ Bank Details Not Added
+                                <span className="badge badge-pending" style={{ fontSize: '0.72rem', padding: '0.22rem 0.6rem' }}>
+                                  <AlertTriangle size={12} /> Bank Details Not Added
                                 </span>
                               )}
-                            </td>
-
-                            {/* Actions */}
-                            <td style={{ textAlign: 'right' }}>
-                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
-                                <button
-                                  type="button"
-                                  className="btn btn-secondary btn-sm"
-                                  onClick={() => setSelectedMerchantForTrades(m)}
-                                  style={{
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '0.35rem',
-                                    fontSize: '0.76rem',
-                                    padding: '0.35rem 0.75rem',
-                                    borderRadius: '6px',
-                                    fontWeight: 700
-                                  }}
-                                  title="View full trade history and deposit transactions for this merchant"
-                                >
-                                  <Coins size={13} style={{ color: 'var(--accent-cyan)' }} />
-                                  View Trades ({m.txCount})
-                                </button>
-
-                                <button
-                                  type="button"
-                                  className="btn btn-secondary btn-sm"
-                                  onClick={() => copyToClipboard(`${m.name} | ${m.phone || ''} | ${m.email}`, m.sellerId)}
-                                  style={{ padding: '0.35rem 0.5rem', borderRadius: '6px' }}
-                                  title="Copy merchant contact info"
-                                >
-                                  {copiedText === m.sellerId ? <Check size={12} style={{ color: 'var(--color-success)' }} /> : <Copy size={12} />}
-                                </button>
-                              </div>
                             </td>
                           </tr>
                         );
@@ -3464,7 +4003,7 @@ export default function App() {
 
                       {filteredMerchants.length === 0 && (
                         <tr>
-                          <td colSpan="6" style={{ textAlign: 'center', color: 'var(--text-dimmed)', padding: '3.5rem 1.5rem' }}>
+                          <td colSpan="5" style={{ textAlign: 'center', color: 'var(--text-dimmed)', padding: '3.5rem 1.5rem' }}>
                             <Store size={40} style={{ margin: '0 auto 0.85rem', opacity: 0.25, display: 'block' }} />
                             <div style={{ fontWeight: 700, fontSize: '0.95rem', color: 'var(--text-main)', marginBottom: '0.35rem' }}>
                               No Merchants Found
@@ -5532,7 +6071,8 @@ export default function App() {
                 className="modal-content" 
                 onClick={(e) => e.stopPropagation()} 
                 style={{ 
-                  maxWidth: '750px', 
+                  maxWidth: '860px', 
+                  width: '95%',
                   borderRadius: '16px', 
                   border: '1px solid var(--border-color)', 
                   boxShadow: '0 20px 50px rgba(0,0,0,0.5)',
@@ -5565,50 +6105,213 @@ export default function App() {
                       </div>
                     </div>
                   </div>
-                  <button className="modal-close" onClick={() => setSelectedMerchantForTrades(null)}>×</button>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => setSellerToDeboard(m)}
+                      style={{
+                        background: 'rgba(239, 68, 68, 0.12)',
+                        color: 'var(--color-error)',
+                        border: '1px solid rgba(239, 68, 68, 0.35)',
+                        fontWeight: 700,
+                        fontSize: '0.74rem',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.35rem',
+                        padding: '0.35rem 0.75rem',
+                        borderRadius: '6px',
+                        cursor: 'pointer'
+                      }}
+                      title="Deboard and revoke access for this merchant"
+                    >
+                      <UserX size={13} /> Deboard Seller 🚫
+                    </button>
+                    <button className="modal-close" onClick={() => setSelectedMerchantForTrades(null)}>×</button>
+                  </div>
                 </div>
 
                 {/* Modal Body */}
                 <div className="modal-body" style={{ padding: '1.25rem 1.5rem', display: 'flex', flexDirection: 'column', gap: '1.15rem', maxHeight: '70vh', overflowY: 'auto' }}>
                   
-                  {/* Top Stats Cards */}
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.75rem' }}>
-                    <div style={{ background: 'var(--bg-card-hover)', padding: '0.85rem 1rem', borderRadius: '10px', border: '1px solid var(--border-color)' }}>
-                      <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase' }}>Total USDT Volume</div>
-                      <div style={{ fontSize: '1.3rem', fontWeight: 800, color: 'var(--accent-cyan)', marginTop: '2px' }}>
-                        ${volumeUsdt.toLocaleString()}
+                  {/* Detailed Merchant Dossier Info Grid */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '0.85rem' }}>
+                    {/* Merchant Profile & Contact */}
+                    <div style={{ background: 'var(--bg-card-hover)', padding: '0.9rem 1.1rem', borderRadius: '10px', border: '1px solid var(--border-color)' }}>
+                      <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                        <User size={13} style={{ color: 'var(--accent-cyan)' }} /> Merchant Contact Info
                       </div>
-                      <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                        ≈ ₹{volumeInr.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
-                      </div>
-                    </div>
-
-                    <div style={{ background: 'var(--bg-card-hover)', padding: '0.85rem 1rem', borderRadius: '10px', border: '1px solid var(--border-color)' }}>
-                      <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase' }}>Transactions</div>
-                      <div style={{ fontSize: '1.3rem', fontWeight: 800, color: 'var(--text-main)', marginTop: '2px' }}>
-                        {sellerDeposits.length} Trades
-                      </div>
-                      <div style={{ fontSize: '0.72rem', color: 'var(--color-success)' }}>
-                        ✓ {approvedTxs.length} Settled • {pendingTxs.length} Pending
-                      </div>
-                    </div>
-
-                    <div style={{ background: 'var(--bg-card-hover)', padding: '0.85rem 1rem', borderRadius: '10px', border: '1px solid var(--border-color)' }}>
-                      <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase' }}>Payout Account</div>
-                      {m.hasBank ? (
-                        <>
-                          <div style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-main)', marginTop: '3px' }}>
-                            {m.resolvedBank.bankName || 'Bank A/C'}
-                          </div>
-                          <div style={{ fontSize: '0.74rem', color: 'var(--accent-cyan)', fontFamily: 'var(--font-mono)' }}>
-                            {m.resolvedBank.accountNumber ? `A/C: ${m.resolvedBank.accountNumber}` : `UPI: ${m.resolvedBank.upiId}`}
-                          </div>
-                        </>
-                      ) : (
-                        <div style={{ fontSize: '0.78rem', color: 'var(--accent-gold)', fontWeight: 600, marginTop: '4px' }}>
-                          ⚠️ No Bank Details Added
+                      <div style={{ marginTop: '0.45rem', fontSize: '0.82rem' }}>
+                        <div style={{ fontWeight: 800, color: 'var(--text-color)', fontSize: '0.92rem' }}>
+                          {m.name || 'Merchant'}
                         </div>
-                      )}
+                        <div style={{ color: 'var(--text-muted)', marginTop: '2px', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                          <span>{m.email}</span>
+                          <button
+                            type="button"
+                            onClick={() => copyToClipboard(m.email, `modal-email-${m.sellerId}`)}
+                            style={{ background: 'none', border: 'none', color: copiedText === `modal-email-${m.sellerId}` ? 'var(--color-success)' : 'inherit', cursor: 'pointer', padding: 0 }}
+                            title="Copy Email"
+                          >
+                            {copiedText === `modal-email-${m.sellerId}` ? <Check size={11} /> : <Copy size={11} />}
+                          </button>
+                        </div>
+                        {m.phone && (
+                          <div style={{ color: 'var(--text-muted)', marginTop: '2px', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                            <span>📞 {m.phone}</span>
+                            <button
+                              type="button"
+                              onClick={() => copyToClipboard(m.phone, `modal-phone-${m.sellerId}`)}
+                              style={{ background: 'none', border: 'none', color: copiedText === `modal-phone-${m.sellerId}` ? 'var(--color-success)' : 'inherit', cursor: 'pointer', padding: 0 }}
+                              title="Copy Phone"
+                            >
+                              {copiedText === `modal-phone-${m.sellerId}` ? <Check size={11} /> : <Copy size={11} />}
+                            </button>
+                          </div>
+                        )}
+                        <div style={{ fontSize: '0.72rem', color: 'var(--text-dimmed)', marginTop: '4px' }}>
+                          Joined: {m.createdAt ? new Date(m.createdAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : 'N/A'}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Referring Partner Source */}
+                    <div style={{ background: 'var(--bg-card-hover)', padding: '0.9rem 1.1rem', borderRadius: '10px', border: '1px solid var(--border-color)' }}>
+                      <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                        <Users size={13} style={{ color: 'var(--accent-purple)' }} /> Referring Partner Agent
+                      </div>
+                      <div style={{ marginTop: '0.45rem', fontSize: '0.82rem' }}>
+                        {m.matchedAgent ? (
+                          <>
+                            <div style={{ fontWeight: 800, color: 'var(--text-color)', fontSize: '0.92rem' }}>
+                              {m.matchedAgent.name}
+                            </div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginTop: '3px' }}>
+                              <span style={{
+                                fontFamily: 'var(--font-mono)',
+                                color: 'var(--accent-purple-light)',
+                                fontSize: '0.72rem',
+                                background: 'rgba(139, 92, 246, 0.12)',
+                                padding: '0.1rem 0.45rem',
+                                borderRadius: '4px',
+                                fontWeight: 700,
+                                border: '1px solid rgba(139, 92, 246, 0.3)'
+                              }}>
+                                {m.matchedAgent.referralCode}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => copyToClipboard(m.matchedAgent.referralCode, `modal-ref-${m.sellerId}`)}
+                                style={{ background: 'none', border: 'none', color: copiedText === `modal-ref-${m.sellerId}` ? 'var(--color-success)' : 'inherit', cursor: 'pointer', padding: 0 }}
+                                title="Copy Partner Referral Code"
+                              >
+                                {copiedText === `modal-ref-${m.sellerId}` ? <Check size={11} /> : <Copy size={11} />}
+                              </button>
+                            </div>
+                            <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '3px' }}>
+                              {m.matchedAgent.phone || m.matchedAgent.email}
+                            </div>
+                          </>
+                        ) : m.referredByAgentId ? (
+                          <div style={{ color: 'var(--accent-purple-light)', fontFamily: 'var(--font-mono)', fontSize: '0.82rem', marginTop: '4px' }}>
+                            Partner Ref: {m.referredByAgentId}
+                          </div>
+                        ) : (
+                          <div style={{ marginTop: '4px' }}>
+                            <span style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.35rem',
+                              fontSize: '0.75rem',
+                              fontWeight: 600,
+                              color: 'var(--text-muted)',
+                              background: 'rgba(255, 255, 255, 0.04)',
+                              padding: '0.2rem 0.55rem',
+                              borderRadius: '6px',
+                              border: '1px solid var(--border-color)'
+                            }}>
+                              <Globe size={12} style={{ color: 'var(--text-dimmed)' }} /> Direct (Organic Registration)
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Payout Bank & UPI Details */}
+                    <div style={{ background: 'var(--bg-card-hover)', padding: '0.9rem 1.1rem', borderRadius: '10px', border: '1px solid var(--border-color)' }}>
+                      <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                        <CreditCard size={13} style={{ color: 'var(--accent-gold)' }} /> Payout Bank & UPI Account
+                      </div>
+                      <div style={{ marginTop: '0.45rem', fontSize: '0.82rem' }}>
+                        {m.hasBank ? (
+                          <>
+                            {m.resolvedBank.bankName && (
+                              <div style={{ fontWeight: 800, color: 'var(--text-color)', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                                <Building2 size={13} style={{ color: 'var(--accent-cyan)' }} />
+                                {m.resolvedBank.bankName}
+                              </div>
+                            )}
+                            {m.resolvedBank.accountNumber && (
+                              <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.78rem', color: 'var(--text-color)', marginTop: '2px', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                                <span>A/C: {m.resolvedBank.accountNumber}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => copyToClipboard(m.resolvedBank.accountNumber, `modal-acct-${m.sellerId}`)}
+                                  style={{ background: 'none', border: 'none', color: copiedText === `modal-acct-${m.sellerId}` ? 'var(--color-success)' : 'inherit', cursor: 'pointer', padding: 0 }}
+                                  title="Copy Account Number"
+                                >
+                                  {copiedText === `modal-acct-${m.sellerId}` ? <Check size={11} /> : <Copy size={11} />}
+                                </button>
+                              </div>
+                            )}
+                            {m.resolvedBank.ifscCode && (
+                              <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.72rem', color: 'var(--accent-cyan)', marginTop: '1px' }}>
+                                IFSC: {m.resolvedBank.ifscCode}
+                              </div>
+                            )}
+                            {m.resolvedBank.upiId && (
+                              <div style={{ color: 'var(--accent-cyan)', fontWeight: 600, fontSize: '0.76rem', marginTop: '2px', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                                <span>UPI: {m.resolvedBank.upiId}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => copyToClipboard(m.resolvedBank.upiId, `modal-upi-${m.sellerId}`)}
+                                  style={{ background: 'none', border: 'none', color: copiedText === `modal-upi-${m.sellerId}` ? 'var(--color-success)' : 'inherit', cursor: 'pointer', padding: 0 }}
+                                  title="Copy UPI ID"
+                                >
+                                  {copiedText === `modal-upi-${m.sellerId}` ? <Check size={11} /> : <Copy size={11} />}
+                                </button>
+                              </div>
+                            )}
+                            {m.resolvedBank.accountHolderName && (
+                              <div style={{ fontSize: '0.7rem', color: 'var(--text-dimmed)', marginTop: '2px' }}>
+                                Holder: {m.resolvedBank.accountHolderName}
+                              </div>
+                            )}
+                          </>
+                        ) : (
+                          <div style={{ fontSize: '0.78rem', color: 'var(--accent-gold)', fontWeight: 600, marginTop: '4px' }}>
+                            ⚠️ No Bank Details Added
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Total Trading Turnover Stats */}
+                    <div style={{ background: 'var(--bg-card-hover)', padding: '0.9rem 1.1rem', borderRadius: '10px', border: '1px solid var(--border-color)' }}>
+                      <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                        <Coins size={13} style={{ color: 'var(--color-success)' }} /> Trading Volume & Trades
+                      </div>
+                      <div style={{ marginTop: '0.45rem' }}>
+                        <div style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--accent-cyan)' }}>
+                          ${volumeUsdt.toLocaleString()} <span style={{ fontSize: '0.75rem', fontWeight: 600 }}>USDT</span>
+                        </div>
+                        <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '1px' }}>
+                          ≈ ₹{volumeInr.toLocaleString('en-IN', { maximumFractionDigits: 0 })} Total Turnover
+                        </div>
+                        <div style={{ fontSize: '0.74rem', color: 'var(--color-success)', marginTop: '4px', fontWeight: 700 }}>
+                          {sellerDeposits.length} Trades: ✓ {approvedTxs.length} Settled {pendingTxs.length > 0 ? `• ⏳ ${pendingTxs.length} Pending` : ''}
+                        </div>
+                      </div>
                     </div>
                   </div>
 
@@ -5621,11 +6324,20 @@ export default function App() {
                       </h4>
                     </div>
 
-                    <div className="table-responsive" style={{ maxHeight: '340px', overflowY: 'auto' }}>
-                      <table className="data-table" style={{ fontSize: '0.82rem' }}>
+                    <div style={{ maxHeight: '330px', overflowY: 'auto', overflowX: 'hidden', width: '100%', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--bg-card)' }}>
+                      <table className="data-table" style={{ width: '100%', tableLayout: 'fixed', fontSize: '0.78rem', margin: 0 }}>
+                        <colgroup>
+                          <col style={{ width: '36px' }} />
+                          <col style={{ width: '125px' }} />
+                          <col style={{ width: '110px' }} />
+                          <col style={{ width: '125px' }} />
+                          <col style={{ width: '80px' }} />
+                          <col style={{ width: '130px' }} />
+                          <col style={{ width: '94px' }} />
+                        </colgroup>
                         <thead>
                           <tr>
-                            <th style={{ width: '35px', textAlign: 'center' }}>#</th>
+                            <th style={{ textAlign: 'center' }}>#</th>
                             <th>Date & Time</th>
                             <th>Amount (USDT)</th>
                             <th>Rate & INR</th>
@@ -5659,7 +6371,7 @@ export default function App() {
                                 <td style={{ textAlign: 'center', fontFamily: 'var(--font-mono)', color: 'var(--text-muted)' }}>
                                   {txIdx + 1}
                                 </td>
-                                <td style={{ fontSize: '0.75rem', whiteSpace: 'nowrap' }}>
+                                <td style={{ fontSize: '0.72rem', color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                                   {dateDisplay}
                                 </td>
                                 <td>
@@ -5676,12 +6388,12 @@ export default function App() {
                                   </div>
                                 </td>
                                 <td>
-                                  <span className={`network-badge badge-${(dep.network || 'TRC20').toLowerCase()}`} style={{ fontSize: '0.68rem', padding: '0.15rem 0.45rem' }}>
+                                  <span className={`network-badge badge-${(dep.network || 'TRC20').toLowerCase()}`} style={{ fontSize: '0.68rem', padding: '0.12rem 0.4rem' }}>
                                     {dep.network || 'TRC20'}
                                   </span>
                                 </td>
                                 <td>
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem', overflow: 'hidden' }}>
                                     <a
                                       href={explorerUrl}
                                       target="_blank"
@@ -5692,22 +6404,25 @@ export default function App() {
                                         fontFamily: 'var(--font-mono)',
                                         fontSize: '0.72rem',
                                         background: 'rgba(139, 92, 246, 0.1)',
-                                        padding: '0.15rem 0.4rem',
+                                        padding: '0.12rem 0.35rem',
                                         borderRadius: '4px',
                                         border: '1px solid rgba(139, 92, 246, 0.25)',
                                         display: 'inline-flex',
                                         alignItems: 'center',
-                                        gap: '0.2rem'
+                                        gap: '0.2rem',
+                                        whiteSpace: 'nowrap',
+                                        overflow: 'hidden',
+                                        textOverflow: 'ellipsis'
                                       }}
                                     >
-                                      {dep.txHash ? `${dep.txHash.substring(0, 6)}...${dep.txHash.substring(dep.txHash.length - 4)}` : 'No Hash'}
-                                      <ExternalLink size={9} />
+                                      {dep.txHash ? `${dep.txHash.substring(0, 5)}...${dep.txHash.substring(dep.txHash.length - 4)}` : 'No Hash'}
+                                      <ExternalLink size={9} style={{ flexShrink: 0 }} />
                                     </a>
                                     {dep.txHash && (
                                       <button
                                         type="button"
                                         onClick={() => copyToClipboard(dep.txHash, dep.txHash)}
-                                        style={{ background: 'none', border: 'none', color: copiedText === dep.txHash ? 'var(--color-success)' : 'var(--text-muted)', cursor: 'pointer', padding: '1px' }}
+                                        style={{ background: 'none', border: 'none', color: copiedText === dep.txHash ? 'var(--color-success)' : 'var(--text-muted)', cursor: 'pointer', padding: '1px', flexShrink: 0 }}
                                         title="Copy TxHash"
                                       >
                                         {copiedText === dep.txHash ? <Check size={11} /> : <Copy size={11} />}
@@ -5716,7 +6431,7 @@ export default function App() {
                                   </div>
                                 </td>
                                 <td>
-                                  <span className={`badge badge-${rawSt}`} style={{ fontSize: '0.68rem', padding: '0.15rem 0.5rem' }}>
+                                  <span className={`badge badge-${rawSt}`} style={{ fontSize: '0.68rem', padding: '0.12rem 0.4rem', whiteSpace: 'nowrap' }}>
                                     {isP && <Clock size={10} />}
                                     {isA && <CheckCircle2 size={10} />}
                                     {isR && <XCircle size={10} />}
@@ -5746,13 +6461,36 @@ export default function App() {
                   <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
                     Merchant ID: <span style={{ fontFamily: 'var(--font-mono)' }}>{m.sellerId}</span>
                   </div>
-                  <button 
-                    type="button" 
-                    className="btn btn-secondary btn-sm" 
-                    onClick={() => setSelectedMerchantForTrades(null)}
-                  >
-                    Close Dossier
-                  </button>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => setSellerToDeboard(m)}
+                      style={{
+                        background: 'rgba(239, 68, 68, 0.15)',
+                        color: '#ef4444',
+                        border: '1px solid rgba(239, 68, 68, 0.35)',
+                        fontWeight: 700,
+                        fontSize: '0.8rem',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.4rem',
+                        cursor: 'pointer',
+                        padding: '0.45rem 0.9rem',
+                        borderRadius: '6px'
+                      }}
+                      title="Deboard and remove seller"
+                    >
+                      <UserX size={14} /> Deboard / Remove Seller 🚫
+                    </button>
+                    <button 
+                      type="button" 
+                      className="btn btn-secondary btn-sm" 
+                      onClick={() => setSelectedMerchantForTrades(null)}
+                    >
+                      Close Dossier
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -6097,6 +6835,197 @@ export default function App() {
           </div>
         )}
 
+        {/* Deboard Merchant / Seller Confirmation Modal */}
+        {sellerToDeboard && (
+          <div className="modal-overlay" onClick={() => !actionLoading && setSellerToDeboard(null)}>
+            <div 
+              className="modal-content" 
+              onClick={(e) => e.stopPropagation()} 
+              style={{ maxWidth: '520px', borderRadius: '16px', overflow: 'hidden', border: '1px solid rgba(239, 68, 68, 0.4)', boxShadow: '0 25px 50px rgba(0, 0, 0, 0.5), 0 0 30px rgba(239, 68, 68, 0.15)' }}
+            >
+              <div className="modal-header" style={{ padding: '1.5rem 1.75rem', borderBottom: '1px solid rgba(239, 68, 68, 0.2)', background: 'rgba(239, 68, 68, 0.05)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                  <span style={{ fontSize: '1.5rem' }}>🚫</span>
+                  <h3 className="modal-title" style={{ color: 'var(--color-error)', margin: 0 }}>Confirm Merchant Deboarding</h3>
+                </div>
+                <button className="modal-close" onClick={() => !actionLoading && setSellerToDeboard(null)}>×</button>
+              </div>
+
+              <div className="modal-body" style={{ padding: '1.75rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+                <p style={{ margin: 0, fontSize: '0.95rem', color: 'var(--text-main)', lineHeight: '1.6' }}>
+                  Are you sure you want to deboard merchant <strong style={{ color: 'var(--accent-cyan)' }}>{sellerToDeboard.name || sellerToDeboard.email}</strong> from the 777 platform?
+                </p>
+
+                <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '1.15rem 1.25rem', display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.85rem' }}>
+                    <span style={{ color: 'var(--text-muted)' }}>Merchant ID:</span>
+                    <strong style={{ fontFamily: 'monospace', color: 'var(--accent-cyan)', background: 'rgba(6, 182, 212, 0.12)', padding: '0.2rem 0.6rem', borderRadius: '4px' }}>
+                      {sellerToDeboard.id || sellerToDeboard._id || sellerToDeboard.sellerId}
+                    </strong>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.85rem' }}>
+                    <span style={{ color: 'var(--text-muted)' }}>Contact Email:</span>
+                    <span style={{ color: 'var(--text-main)' }}>{sellerToDeboard.email}</span>
+                  </div>
+                  {sellerToDeboard.phone && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.85rem' }}>
+                      <span style={{ color: 'var(--text-muted)' }}>Phone:</span>
+                      <span style={{ color: 'var(--text-main)' }}>{sellerToDeboard.phone}</span>
+                    </div>
+                  )}
+                  {sellerToDeboard.partnerName && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.85rem' }}>
+                      <span style={{ color: 'var(--text-muted)' }}>Referring Partner:</span>
+                      <span style={{ color: 'var(--accent-purple-light)', fontWeight: 600 }}>{sellerToDeboard.partnerName}</span>
+                    </div>
+                  )}
+                </div>
+
+                <div style={{ background: 'var(--color-error-bg)', border: '1px solid rgba(239, 68, 68, 0.25)', borderRadius: '10px', padding: '1rem 1.25rem', fontSize: '0.82rem', color: 'var(--color-error)', lineHeight: '1.5' }}>
+                  <strong style={{ display: 'block', marginBottom: '0.4rem', color: 'var(--color-error)' }}>🛡️ Immediate Access Revocation:</strong>
+                  <div>• The merchant's active app session will be terminated immediately.</div>
+                  <div style={{ marginTop: '0.2rem' }}>• <strong>Seller App login will be permanently blocked</strong> with access revoked.</div>
+                  <div style={{ marginTop: '0.2rem' }}>• The merchant will be immediately removed from the Onboarded Merchants directory.</div>
+                </div>
+              </div>
+
+              <div className="modal-footer" style={{ padding: '1.25rem 1.75rem', background: 'var(--bg-card)', borderTop: '1px solid var(--border-color)', display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
+                <button className="btn btn-secondary" onClick={() => setSellerToDeboard(null)} disabled={actionLoading}>
+                  Cancel
+                </button>
+                <button
+                  className="btn"
+                  style={{ background: 'linear-gradient(135deg, #ef4444 0%, #dc2626 100%)', color: 'white', border: 'none', fontWeight: 'bold', padding: '0.65rem 1.4rem', borderRadius: '8px', cursor: 'pointer', boxShadow: '0 4px 14px rgba(239, 68, 68, 0.35)' }}
+                  onClick={confirmDeboardSeller}
+                  disabled={actionLoading}
+                >
+                  {actionLoading ? 'Deboarding Seller...' : 'Confirm Deboard 🚫'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Partner Deboard Requests Review Modal */}
+        {showDeboardRequestsModal && (
+          <div className="modal-overlay" style={{ zIndex: 1200 }} onClick={() => !deboardResolvingId && setShowDeboardRequestsModal(false)}>
+            <div 
+              className="modal-content" 
+              onClick={(e) => e.stopPropagation()} 
+              style={{ maxWidth: '850px', width: '95%', maxHeight: '90vh', display: 'flex', flexDirection: 'column', borderRadius: '16px', overflow: 'hidden' }}
+            >
+              <div className="modal-header" style={{ borderBottom: '1px solid var(--border-color)', padding: '1.25rem 1.75rem', background: 'rgba(239, 68, 68, 0.05)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                  <div style={{ width: '38px', height: '38px', borderRadius: '10px', background: 'rgba(239, 68, 68, 0.2)', color: '#f87171', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <UserX size={20} />
+                  </div>
+                  <div>
+                    <h3 className="modal-title" style={{ margin: 0, fontSize: '1.2rem', color: '#f87171' }}>Partner Merchant Deboard Requests</h3>
+                    <p style={{ margin: '2px 0 0 0', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                      Review deboard requests submitted by referring partners for onboarded merchants
+                    </p>
+                  </div>
+                </div>
+                <button className="modal-close" onClick={() => !deboardResolvingId && setShowDeboardRequestsModal(false)}>×</button>
+              </div>
+
+              <div className="modal-body" style={{ padding: '1.5rem', overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                {deboardRequests.length === 0 ? (
+                  <div style={{ textAlign: 'center', padding: '3.5rem 1rem', color: 'var(--text-muted)' }}>
+                    <div style={{ fontSize: '2.5rem', marginBottom: '0.75rem' }}>🎉</div>
+                    <h4 style={{ color: 'var(--text-color)', marginBottom: '0.25rem' }}>No Pending Deboard Requests</h4>
+                    <p style={{ fontSize: '0.85rem' }}>All partner merchant deboard requests have been reviewed.</p>
+                  </div>
+                ) : (
+                  deboardRequests.map((req) => (
+                    <div
+                      key={req.id}
+                      style={{
+                        background: 'var(--bg-surface)',
+                        border: '1px solid var(--border-color)',
+                        borderRadius: '12px',
+                        padding: '1.25rem',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '0.85rem',
+                        boxShadow: '0 2px 8px rgba(0,0,0,0.1)'
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '0.5rem' }}>
+                        <div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                            <span style={{ fontWeight: 800, fontSize: '1.05rem', color: 'var(--text-color)' }}>
+                              {req.merchantName || 'Merchant'}
+                            </span>
+                            <span className="badge badge-warning" style={{ fontSize: '0.7rem', padding: '0.12rem 0.5rem' }}>
+                              Deboard Requested
+                            </span>
+                          </div>
+                          <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: '3px' }}>
+                            {req.merchantEmail} {req.merchantPhone ? `• ${req.merchantPhone}` : ''}
+                          </div>
+                        </div>
+                        <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', textAlign: 'right' }}>
+                          <div>Requested: {req.createdAt || req.created_at ? new Date(req.createdAt || req.created_at).toLocaleString('en-IN') : 'Recently'}</div>
+                          <div style={{ color: 'var(--accent-purple)', fontWeight: 700, marginTop: '2px' }}>
+                            Partner: {req.partnerName || req.partnerCode || req.partnerId}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div style={{ background: 'rgba(239, 68, 68, 0.08)', border: '1px dashed rgba(239, 68, 68, 0.35)', borderRadius: '8px', padding: '0.85rem 1rem' }}>
+                        <span style={{ fontSize: '0.72rem', color: '#f87171', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                          Partner's Reason:
+                        </span>
+                        <p style={{ margin: '4px 0 0 0', fontSize: '0.9rem', color: 'var(--text-color)', fontStyle: 'italic', lineHeight: '1.4' }}>
+                          "{req.reason || 'No reason provided by partner.'}"
+                        </p>
+                      </div>
+
+                      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '0.25rem' }}>
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          style={{ padding: '0.5rem 1rem', fontSize: '0.82rem', borderRadius: '6px' }}
+                          onClick={() => handleRejectDeboardRequest(req)}
+                          disabled={deboardResolvingId === req.id}
+                        >
+                          {deboardResolvingId === req.id ? 'Processing...' : 'Dismiss Request'}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn"
+                          style={{
+                            background: 'linear-gradient(135deg, #ef4444 0%, #dc2626 100%)',
+                            color: 'white',
+                            border: 'none',
+                            padding: '0.5rem 1.25rem',
+                            borderRadius: '6px',
+                            fontWeight: 700,
+                            fontSize: '0.82rem',
+                            cursor: 'pointer',
+                            boxShadow: '0 4px 12px rgba(239, 68, 68, 0.3)'
+                          }}
+                          onClick={() => handleApproveDeboardRequest(req)}
+                          disabled={deboardResolvingId === req.id}
+                        >
+                          {deboardResolvingId === req.id ? 'Deboarding...' : 'Approve & Deboard Merchant 🚫'}
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <div className="modal-footer" style={{ borderTop: '1px solid var(--border-color)', padding: '1rem 1.5rem', display: 'flex', justifyContent: 'flex-end' }}>
+                <button type="button" className="btn btn-secondary" onClick={() => setShowDeboardRequestsModal(false)}>
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {showOnboardModal && (
           <div className="modal-overlay">
             <div className="modal-content" style={{ maxWidth: '500px' }}>
@@ -6255,59 +7184,140 @@ export default function App() {
                     <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>The referral agent profile is live. Copy these credentials to send to the partner.</p>
                   </div>
 
-                  <div style={{ background: 'rgba(255, 255, 255, 0.02)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '1.25rem', margin: '1.5rem 0', fontSize: '0.9rem' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
-                      <span style={{ color: 'var(--text-muted)' }}>Name:</span>
-                      <span style={{ fontWeight: 'bold' }}>{onboardSuccess.name}</span>
-                    </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
-                      <span style={{ color: 'var(--text-muted)' }}>Email:</span>
-                      <span style={{ fontWeight: 'bold', color: 'var(--accent-cyan)' }}>{onboardSuccess.email}</span>
-                    </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
-                      <span style={{ color: 'var(--text-muted)' }}>Password:</span>
-                      <span style={{ fontWeight: 'bold', fontFamily: 'monospace', background: 'rgba(255,255,255,0.05)', padding: '1px 5px', borderRadius: '3px' }}>{onboardSuccess.password}</span>
-                    </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
-                      <span style={{ color: 'var(--text-muted)' }}>Referral Code:</span>
-                      <span style={{ fontWeight: 'bold', color: 'var(--accent-purple)' }}>{onboardSuccess.referralCode}</span>
-                    </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                      <span style={{ color: 'var(--text-muted)' }}>Commission Rate:</span>
-                      <span style={{ fontWeight: 'bold', color: 'var(--color-success)' }}>{onboardSuccess.commissionPercent}%</span>
-                    </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.5rem', paddingTop: '0.5rem', borderTop: '1px dashed rgba(255,255,255,0.1)' }}>
-                      <span style={{ color: 'var(--text-muted)' }}>Customer Referral Link:</span>
-                      <span style={{ fontWeight: 'bold', color: 'var(--accent-cyan)', fontSize: '0.8rem', wordBreak: 'break-all' }}>
-                        {`${window.location.origin}/?ref=${onboardSuccess.referralCode}`}
-                      </span>
-                    </div>
-                  </div>
+                  {(() => {
+                    const partnerAppLink = 'https://app-store-777.vercel.app/';
+                    const shareText = `🚀 *777 USDT Gateway India - Official Partner Credentials*
+━━━━━━━━━━━━━━━━━━━━━━━━━━
+Welcome, *${onboardSuccess.name}*!
+You have been successfully onboarded as an *Official Partner / Agent* on 777 Gateway.
 
-                  <div style={{ display: 'flex', gap: '0.75rem', marginTop: '1.5rem' }}>
-                    <button 
-                      className="btn btn-secondary" 
-                      style={{ flex: 1, display: 'inline-flex', alignItems: 'center', gap: '0.4rem', justifyContent: 'center' }}
-                      onClick={() => {
-                        const refUrl = `${window.location.origin}/?ref=${onboardSuccess.referralCode}`;
-                        const copyText = `777 USDT Gateway India - Partner Credentials & Referral Link\n--------------------------------------------------\nWelcome, ${onboardSuccess.name}!\nYou have been onboarded as an Official Partner.\n\n📱 Log In Credentials:\nEmail: ${onboardSuccess.email}\nPassword: ${onboardSuccess.password}\n\n🎯 Referral Parameters:\nPartner Referral Code: ${onboardSuccess.referralCode}\nCommission Rate: ${onboardSuccess.commissionPercent}%\n\n🔗 Your Customer Referral Link:\n${refUrl}\n\nShare this referral link with your sellers/customers. When they sign up, they will automatically be attributed under your partner account, and you will earn ${onboardSuccess.commissionPercent}% commission on every USDT deposit they complete.`;
-                        navigator.clipboard.writeText(copyText);
-                        alert('Partner credentials and referral link copied to clipboard!');
-                      }}
-                    >
-                      <Copy size={15} /> Copy Partner Details & Link
-                    </button>
-                    <button 
-                      className="btn btn-primary" 
-                      style={{ flex: 1 }}
-                      onClick={() => {
-                        setShowOnboardModal(false);
-                        setOnboardSuccess(null);
-                      }}
-                    >
-                      Done & Close
-                    </button>
-                  </div>
+📲 *Download your partner app from the following link:*
+${partnerAppLink}
+
+🔐 *Partner Login Credentials:*
+• *Email / ID:* ${onboardSuccess.email}
+• *Password:* ${onboardSuccess.password}
+
+📊 *Partner Parameters & Earning Criteria:*
+• *Account Type:* Official OTC Referral Partner
+• *Agent Code:* ${onboardSuccess.referralCode}
+• *Commission Cut:* ${onboardSuccess.commissionPercent}%
+• *Earning Model:* You will automatically earn ${onboardSuccess.commissionPercent}% commission on every USDT transaction completed by your referred merchants/sellers.
+
+⚡ *Getting Started:*
+1. Download & install the 777 Partner App from: ${partnerAppLink}
+2. Log in using your registered Email & Password.
+3. Use your Agent Code (*${onboardSuccess.referralCode}*) to onboard merchants & start earning instant commissions!
+
+For desk assistance or support, contact 777 Admin Desk.`;
+
+                    return (
+                      <>
+                        <div style={{ background: 'rgba(255, 255, 255, 0.02)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '1.25rem', margin: '1.25rem 0', fontSize: '0.9rem' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
+                            <span style={{ color: 'var(--text-muted)' }}>Partner Name:</span>
+                            <span style={{ fontWeight: 'bold' }}>{onboardSuccess.name}</span>
+                          </div>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
+                            <span style={{ color: 'var(--text-muted)' }}>Account Type:</span>
+                            <span style={{ fontWeight: 'bold', color: 'var(--accent-cyan)' }}>Official OTC Partner</span>
+                          </div>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
+                            <span style={{ color: 'var(--text-muted)' }}>Login Email:</span>
+                            <span style={{ fontWeight: 'bold', color: 'var(--accent-cyan)' }}>{onboardSuccess.email}</span>
+                          </div>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
+                            <span style={{ color: 'var(--text-muted)' }}>Password:</span>
+                            <span style={{ fontWeight: 'bold', fontFamily: 'monospace', background: 'rgba(255,255,255,0.05)', padding: '2px 8px', borderRadius: '4px' }}>{onboardSuccess.password}</span>
+                          </div>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
+                            <span style={{ color: 'var(--text-muted)' }}>Agent Code:</span>
+                            <span style={{ fontWeight: 'bold', color: 'var(--accent-purple)', fontFamily: 'monospace', fontSize: '1rem' }}>{onboardSuccess.referralCode}</span>
+                          </div>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
+                            <span style={{ color: 'var(--text-muted)' }}>Commission Rate:</span>
+                            <span style={{ fontWeight: 'bold', color: 'var(--color-success)' }}>{onboardSuccess.commissionPercent}%</span>
+                          </div>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.65rem', paddingTop: '0.65rem', borderTop: '1px dashed rgba(255,255,255,0.1)' }}>
+                            <span style={{ color: 'var(--text-muted)' }}>Partner App Link:</span>
+                            <a 
+                              href={partnerAppLink} 
+                              target="_blank" 
+                              rel="noreferrer" 
+                              style={{ fontWeight: 'bold', color: 'var(--accent-cyan)', fontSize: '0.85rem', textDecoration: 'underline' }}
+                            >
+                              {partnerAppLink}
+                            </a>
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginTop: '1.25rem' }}>
+                          <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+                            <button 
+                              type="button"
+                              className="btn" 
+                              style={{ 
+                                flex: 1, 
+                                minWidth: '180px',
+                                background: '#25D366', 
+                                color: '#070a12', 
+                                fontWeight: 'bold', 
+                                display: 'inline-flex', 
+                                alignItems: 'center', 
+                                gap: '0.5rem', 
+                                justifyContent: 'center',
+                                border: 'none',
+                                padding: '0.7rem 1rem',
+                                borderRadius: '8px',
+                                cursor: 'pointer'
+                              }}
+                              onClick={() => {
+                                const phone = (onboardSuccess.phone || '').replace(/[^0-9]/g, '');
+                                const waUrl = phone
+                                  ? `https://api.whatsapp.com/send?phone=${phone}&text=${encodeURIComponent(shareText)}`
+                                  : `https://api.whatsapp.com/send?text=${encodeURIComponent(shareText)}`;
+                                window.open(waUrl, '_blank');
+                              }}
+                            >
+                              <span style={{ fontSize: '1.1rem' }}>💬</span> Share via WhatsApp
+                            </button>
+
+                            <button 
+                              type="button"
+                              className="btn btn-secondary" 
+                              style={{ 
+                                flex: 1, 
+                                minWidth: '180px',
+                                display: 'inline-flex', 
+                                alignItems: 'center', 
+                                gap: '0.5rem', 
+                                justifyContent: 'center',
+                                padding: '0.7rem 1rem'
+                              }}
+                              onClick={() => {
+                                navigator.clipboard.writeText(shareText);
+                                alert('Partner credentials and app download message copied to clipboard!');
+                              }}
+                            >
+                              <Copy size={16} /> Copy All Details
+                            </button>
+                          </div>
+
+                          <button 
+                            type="button"
+                            className="btn btn-primary" 
+                            style={{ width: '100%', padding: '0.65rem' }}
+                            onClick={() => {
+                              setShowOnboardModal(false);
+                              setOnboardSuccess(null);
+                            }}
+                          >
+                            Done & Close
+                          </button>
+                        </div>
+                      </>
+                    );
+                  })()}
                 </div>
               )}
             </div>
